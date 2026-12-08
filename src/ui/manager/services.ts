@@ -227,7 +227,7 @@ export function managerCommand(
   return [action, ...options, '--', ...names];
 }
 
-/** Isolate CLI output from Ink's terminal renderer; invoke the same source or built CLI. */
+/** Isolate CLI output from the terminal renderer; invoke the same source or built CLI. */
 export function runManagerCommand(
   cliPath: string,
   args: string[],

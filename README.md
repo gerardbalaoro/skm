@@ -4,7 +4,7 @@ A fork of the [Vercel Labs skills CLI](https://github.com/vercel-labs/skills) wi
 
 To install globally, run `npm install -g @gblab/skm`. The package provides both `skm` and `skills`.
 If you have installed upstream `skills` globally, remove it first with `npm uninstall -g skills`.
-To run the manager without a global installation, use `npx @gblab/skm list -i`.
+If you use Node.js 24 or later, run `npx @gblab/skm list -i` to open the fullscreen manager.
 
 Agent skills are reusable instructions that teach coding agents how to perform tasks,
 from reviewing code to working with a library. Discover skills at [skills.sh](https://skills.sh).

@@ -1,7 +1,4 @@
-import { act, createElement } from 'react';
-import { render, cleanup } from 'ink-testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ManagerApp } from './app.ts';
 import type { ManagerItem, ManagerServices } from './services.ts';
 
 const alpha: ManagerItem = {
@@ -31,26 +28,31 @@ const source: ManagerItem = {
   names: ['alpha', 'beta'],
   trackedNames: ['alpha', 'beta'],
 };
+type TestApp = ReturnType<typeof import('tui').createTestApp>;
+
 let services: ManagerServices;
-const start = async (global = false) => {
-  let app!: ReturnType<typeof render>;
-  await act(async () => {
-    app = render(createElement(ManagerApp, { services, global }));
-  });
-  await vi.waitFor(() => expect(app.lastFrame()).toContain('Installed · 2'));
+let disposeApp: (() => void) | undefined;
+
+const start = async (global = false, installedCount = 2) => {
+  const [{ createTestApp }, { createManagerApp }] = await Promise.all([
+    import('tui'),
+    import('./app.ts'),
+  ]);
+  const options = createManagerApp({ services, global });
+  disposeApp = options.dispose;
+  const app = createTestApp({ ...options, columns: 108, rows: 30 });
+  await vi.waitFor(() => expect(screen(app)).toContain(`Installed · ${installedCount}`));
   return app;
 };
-const press = async (app: ReturnType<typeof render>, key: string) => {
-  // Flush pending effects before dispatch, then commit all updates from this key.
-  await act(async () => {});
-  await act(async () => {
-    app.stdin.write(key);
-    // Ink buffers a bare Escape to distinguish it from a longer escape sequence.
-    if (key === '\u001b') await new Promise((resolve) => setTimeout(resolve, 40));
-  });
+
+const screen = (app: TestApp) => app.screen().join('\n');
+
+const press = async (app: TestApp, key: string) => {
+  app.press(key);
+  await new Promise<void>((resolve) => setImmediate(resolve));
 };
+
 beforeEach(() => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   services = {
     load: vi.fn().mockResolvedValue({ skills: [alpha, beta], sources: [source] }),
     discover: vi.fn().mockResolvedValue([
@@ -71,13 +73,15 @@ beforeEach(() => {
     }),
   };
 });
-afterEach(async () => {
-  await act(async () => cleanup());
-  vi.unstubAllGlobals();
+afterEach(() => {
+  disposeApp?.();
+  disposeApp = undefined;
   vi.restoreAllMocks();
 });
 
-describe('fullscreen manager navigation and operations', () => {
+const supportsTui = Number.parseInt(process.versions.node, 10) >= 24;
+
+describe.skipIf(!supportsTui)('fullscreen manager navigation and operations', () => {
   it('hides routine tracking labels and missing metadata until full details are requested', async () => {
     const uncluttered = {
       ...alpha,
@@ -87,25 +91,25 @@ describe('fullscreen manager navigation and operations', () => {
     };
     services.load = vi.fn().mockResolvedValue({ skills: [uncluttered, beta], sources: [source] });
     const app = await start();
-    expect(app.lastFrame()).toContain('Teach a new concept.');
-    expect(app.lastFrame()).not.toContain('untracked');
-    expect(app.lastFrame()).not.toContain('Not recorded');
-    expect(app.lastFrame()).not.toContain('Location:');
-    await press(app, '\r');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Show full details'));
-    await press(app, '\r');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Git ref: Not recorded'));
+    expect(screen(app)).toContain('Teach a new concept.');
+    expect(screen(app)).not.toContain('untracked');
+    expect(screen(app)).not.toContain('Not recorded');
+    expect(screen(app)).not.toContain('Location:');
+    await press(app, 'enter');
+    await vi.waitFor(() => expect(screen(app)).toContain('Show full details'));
+    await press(app, 'enter');
+    await vi.waitFor(() => expect(screen(app)).toContain('Git ref: Not recorded'));
   });
   it('updates details immediately when moving and retains focus across tabs', async () => {
     const app = await start();
-    expect(app.lastFrame()).toContain('Version: 2.1');
-    await press(app, '\u001b[B');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Version: 3.0'));
-    await press(app, '\t');
-    await press(app, '\t');
-    expect(app.lastFrame()).toContain('Sources · 1');
-    await press(app, '\t');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Version: 3.0'));
+    expect(screen(app)).toContain('Version: 2.1');
+    await press(app, 'down');
+    await vi.waitFor(() => expect(screen(app)).toContain('Version: 3.0'));
+    await press(app, 'tab');
+    await press(app, 'tab');
+    expect(screen(app)).toContain('Sources · 1');
+    await press(app, 'tab');
+    await vi.waitFor(() => expect(screen(app)).toContain('Version: 3.0'));
     expect(services.run).not.toHaveBeenCalled();
   });
   it('preserves scroll position and batch selection across tabs and dialogs', async () => {
@@ -115,61 +119,63 @@ describe('fullscreen manager navigation and operations', () => {
       name: `skill-${String(n).padStart(2, '0')}`,
     }));
     services.load = vi.fn().mockResolvedValue({ skills: many, sources: [source] });
-    let app!: ReturnType<typeof render>;
-    await act(async () => {
-      app = render(createElement(ManagerApp, { services, global: false }));
-    });
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Installed · 30'));
-    for (let n = 0; n < 20; n++) await press(app, '\u001b[B');
-    await press(app, ' ');
-    await press(app, '\u001b[A');
-    await press(app, '\u001b[A');
+    const app = await start(false, 30);
+    for (let n = 0; n < 28; n++) await press(app, 'down');
+    await press(app, 'space');
+    await press(app, 'up');
+    await press(app, 'up');
     const leftPane = () =>
       app
-        .lastFrame()!
-        .split('\n')
+        .screen()
         .map((line) => line.slice(0, 40))
-        .join('\n');
+        .filter((line) => line.includes('skill-'));
     const before = leftPane();
-    await press(app, '\t');
-    await press(app, '\t');
-    await press(app, '\t');
-    expect(leftPane()).toBe(before);
-    expect(app.lastFrame()).toContain('1 selected');
-    await press(app, '\r');
-    await press(app, '\u001b');
-    expect(leftPane()).toBe(before);
+    expect(before.length).toBeGreaterThan(0);
+    await press(app, 'tab');
+    await press(app, 'tab');
+    await press(app, 'tab');
+    expect(leftPane()).toEqual(before);
+    expect(screen(app)).toContain('1 selected');
+    await press(app, 'enter');
+    await press(app, 'escape');
+    expect(leftPane()).toEqual(before);
   });
   it('adapts to terminal resize without losing the highlighted skill', async () => {
     const app = await start();
-    await press(app, '\u001b[B');
-    Object.defineProperty(app.stdout, 'columns', { value: 70, configurable: true });
-    Object.defineProperty(app.stdout, 'rows', { value: 20, configurable: true });
-    await act(async () => {
-      app.stdout.emit('resize');
-    });
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Version: 3.0'));
-    Object.defineProperty(app.stdout, 'columns', { value: 40, configurable: true });
-    await act(async () => {
-      app.stdout.emit('resize');
-    });
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Enlarge terminal'));
+    await press(app, 'down');
+    app.resize(70, 20);
+    await vi.waitFor(() => expect(screen(app)).toContain('Version: 3.0'));
+    app.resize(40, 20);
+    await vi.waitFor(() => expect(screen(app)).toContain('Enlarge terminal'));
   });
   it('filters locally without running network operations', async () => {
     const app = await start();
     await press(app, '/');
-    await press(app, 'beta');
-    await press(app, '\r');
-    expect(app.lastFrame()).toContain('Installed · 1');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Version: 3.0'));
+    app.type('beta');
+    await press(app, 'enter');
+    expect(screen(app)).toContain('Installed · 1');
+    await vi.waitFor(() => expect(screen(app)).toContain('Version: 3.0'));
     expect(services.discover).not.toHaveBeenCalled();
     expect(services.run).not.toHaveBeenCalled();
+  });
+  it('edits a Unicode filter without leaving a partial grapheme', async () => {
+    const unicode = { ...beta, name: '技能', details: ['Localized skill'] };
+    services.load = vi.fn().mockResolvedValue({ skills: [alpha, unicode], sources: [source] });
+    const app = await start();
+    await press(app, '/');
+    app.type('技能e\u0301');
+    await press(app, 'backspace');
+    await press(app, 'enter');
+
+    expect(screen(app)).toContain('Installed · 1');
+    expect(screen(app)).toContain('Filter: 技能');
+    expect(screen(app)).toContain('Localized skill');
   });
   it('switches scope and reloads the selected scope', async () => {
     const app = await start();
     await press(app, 'g');
     await vi.waitFor(() => expect(services.load).toHaveBeenLastCalledWith(true, undefined));
-    expect(app.lastFrame()).toContain('Global');
+    expect(screen(app)).toContain('Global');
   });
   it('does not act on stale skills while a new scope is loading', async () => {
     services.load = vi
@@ -179,28 +185,28 @@ describe('fullscreen manager navigation and operations', () => {
     const app = await start();
     await press(app, 'g');
     await press(app, 'd');
-    expect(app.lastFrame()).toContain('Global');
-    expect(app.lastFrame()).not.toContain('Confirm remove');
+    expect(screen(app)).toContain('Global');
+    expect(screen(app)).not.toContain('Confirm remove');
     expect(services.run).not.toHaveBeenCalled();
   });
   it('defaults removal confirmation to cancel', async () => {
     const app = await start(true);
     await press(app, 'd');
-    expect(app.lastFrame()).toContain('Confirm remove · Global');
-    await press(app, '\r');
+    expect(screen(app)).toContain('Confirm remove · Global');
+    await press(app, 'enter');
     expect(services.run).not.toHaveBeenCalled();
-    expect(app.lastFrame()).toContain('Installed · 2');
+    expect(screen(app)).toContain('Installed · 2');
   });
   it('updates a batch only after confirmation and keeps output on screen', async () => {
     const app = await start();
-    await press(app, ' ');
-    await press(app, '\u001b[B');
-    await press(app, ' ');
+    await press(app, 'space');
+    await press(app, 'down');
+    await press(app, 'space');
     await press(app, 'u');
-    expect(app.lastFrame()).toContain('Confirm update · Project');
+    expect(screen(app)).toContain('Confirm update · Project');
     expect(services.run).not.toHaveBeenCalled();
-    await press(app, '\u001b[A');
-    await press(app, '\r');
+    await press(app, 'up');
+    await press(app, 'enter');
     await vi.waitFor(() =>
       expect(services.run).toHaveBeenCalledWith(
         'update',
@@ -211,9 +217,9 @@ describe('fullscreen manager navigation and operations', () => {
         expect.any(Function)
       )
     );
-    expect(app.lastFrame()).toContain('Operation output');
-    await press(app, '\u001b');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Version: 3.0'));
+    expect(screen(app)).toContain('Operation output');
+    await press(app, 'escape');
+    await vi.waitFor(() => expect(screen(app)).toContain('Version: 3.0'));
   });
   it.each([false, true])(
     'requires an explicit audit decision and passes %s to the operation',
@@ -234,12 +240,12 @@ describe('fullscreen manager navigation and operations', () => {
       );
       const app = await start();
       await press(app, 'u');
-      await press(app, '\u001b[A');
-      await press(app, '\r');
-      expect(app.lastFrame()).toContain('Gen Agent Trust Hub · High risk');
+      await press(app, 'up');
+      await press(app, 'enter');
+      expect(screen(app)).toContain('Gen Agent Trust Hub · High risk');
       expect(decided).not.toHaveBeenCalled();
-      if (approve) await press(app, '\u001b[A');
-      await press(app, '\r');
+      if (approve) await press(app, 'up');
+      await press(app, 'enter');
       expect(decided).toHaveBeenCalledWith(approve);
     }
   );
@@ -247,20 +253,20 @@ describe('fullscreen manager navigation and operations', () => {
     'runs batch %s for selections kept across filters',
     async (action) => {
       const app = await start();
-      expect(app.lastFrame()).toContain('Space select');
-      await press(app, ' ');
+      expect(screen(app)).toContain('Space select');
+      await press(app, 'space');
       await press(app, '/');
-      await press(app, 'beta');
-      await press(app, '\r');
-      expect(app.lastFrame()).toContain('1 selected');
+      app.type('beta');
+      await press(app, 'enter');
+      expect(screen(app)).toContain('1 selected');
       await press(app, 'a');
-      expect(app.lastFrame()).toContain('2 selected');
+      expect(screen(app)).toContain('2 selected');
       await press(app, action === 'remove' ? 'd' : 'u');
-      expect(app.lastFrame()).toContain(`Confirm ${action} · Project`);
-      expect(app.lastFrame()).toContain('alpha, beta');
+      expect(screen(app)).toContain(`Confirm ${action} · Project`);
+      expect(screen(app)).toContain('alpha, beta');
       expect(services.run).not.toHaveBeenCalled();
-      await press(app, '\u001b[A');
-      await press(app, '\r');
+      await press(app, 'up');
+      await press(app, 'enter');
       await vi.waitFor(() =>
         expect(services.run).toHaveBeenCalledWith(
           action,
@@ -271,32 +277,32 @@ describe('fullscreen manager navigation and operations', () => {
           expect.any(Function)
         )
       );
-      await press(app, '\u001b');
-      expect(app.lastFrame()).not.toContain('selected');
+      await press(app, 'escape');
+      expect(screen(app)).not.toContain('selected');
     }
   );
   it('toggles all visible selections and clears the entire batch', async () => {
     const app = await start();
     await press(app, 'a');
-    expect(app.lastFrame()).toContain('2 selected');
-    expect(app.lastFrame()).toContain('[x] alpha');
-    expect(app.lastFrame()).toContain('[x] beta');
+    expect(screen(app)).toContain('2 selected');
+    expect(screen(app)).toContain('[x] alpha');
+    expect(screen(app)).toContain('[x] beta');
     await press(app, 'a');
-    expect(app.lastFrame()).not.toContain('selected');
-    await press(app, ' ');
+    expect(screen(app)).not.toContain('selected');
+    await press(app, 'space');
     await press(app, '/');
-    await press(app, 'beta');
-    await press(app, '\r');
+    app.type('beta');
+    await press(app, 'enter');
     await press(app, 'a');
-    expect(app.lastFrame()).toContain('2 selected');
+    expect(screen(app)).toContain('2 selected');
     await press(app, 'a');
-    expect(app.lastFrame()).toContain('1 selected');
+    expect(screen(app)).toContain('1 selected');
     await press(app, 'x');
-    expect(app.lastFrame()).not.toContain('selected');
+    expect(screen(app)).not.toContain('selected');
     await press(app, 'd');
-    expect(app.lastFrame()).toContain('1 skill(s)');
-    expect(app.lastFrame()).not.toContain('alpha');
-    await press(app, '\r');
+    expect(screen(app)).toContain('1 skill(s)');
+    expect(screen(app)).not.toContain('alpha');
+    await press(app, 'enter');
     expect(services.run).not.toHaveBeenCalled();
   });
   it('removes multiple selected source groups in one operation', async () => {
@@ -309,13 +315,13 @@ describe('fullscreen manager navigation and operations', () => {
     };
     services.load = vi.fn().mockResolvedValue({ skills: [alpha, beta], sources: [source, other] });
     const app = await start(true);
-    await press(app, '\t');
-    await press(app, '\t');
+    await press(app, 'tab');
+    await press(app, 'tab');
     await press(app, 'a');
     await press(app, 'd');
-    expect(app.lastFrame()).toContain('3 skill(s)');
-    await press(app, '\u001b[A');
-    await press(app, '\r');
+    expect(screen(app)).toContain('3 skill(s)');
+    await press(app, 'up');
+    await press(app, 'enter');
     await vi.waitFor(() =>
       expect(services.run).toHaveBeenCalledWith(
         'remove',
@@ -329,8 +335,8 @@ describe('fullscreen manager navigation and operations', () => {
   });
   it('checks a selected source using its tracked skill names without confirmation', async () => {
     const app = await start(true);
-    await press(app, '\t');
-    await press(app, '\t');
+    await press(app, 'tab');
+    await press(app, 'tab');
     await press(app, 'c');
     await vi.waitFor(() =>
       expect(services.run).toHaveBeenCalledWith(
@@ -350,26 +356,26 @@ describe('fullscreen manager navigation and operations', () => {
     });
     const app = await start();
     await press(app, 'c');
-    expect(app.lastFrame()).toContain('No skills lock entries');
+    expect(screen(app)).toContain('No skills lock entries');
     expect(services.run).not.toHaveBeenCalled();
   });
   it('discovers only after search submission and confirms installation', async () => {
     const app = await start();
-    await press(app, '\t');
+    await press(app, 'tab');
     expect(services.discover).not.toHaveBeenCalled();
     await press(app, '/');
-    await press(app, 'pdf');
+    app.type('pdf');
     expect(services.discover).not.toHaveBeenCalled();
-    await press(app, '\r');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Discover · 1'));
+    await press(app, 'enter');
+    await vi.waitFor(() => expect(screen(app)).toContain('Discover · 1'));
     expect(services.discover).toHaveBeenCalledWith('pdf', expect.any(AbortSignal));
-    await press(app, '\r');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('1 selection(s) · Project'));
-    await press(app, '\r');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Confirm install · Project'));
+    await press(app, 'enter');
+    await vi.waitFor(() => expect(screen(app)).toContain('1 selection(s) · Project'));
+    await press(app, 'enter');
+    await vi.waitFor(() => expect(screen(app)).toContain('Confirm install · Project'));
     expect(services.run).not.toHaveBeenCalled();
-    await press(app, '\u001b[A');
-    await press(app, '\r');
+    await press(app, 'up');
+    await press(app, 'enter');
     await vi.waitFor(() =>
       expect(services.run).toHaveBeenCalledWith(
         'install',
@@ -382,25 +388,27 @@ describe('fullscreen manager navigation and operations', () => {
     );
   });
   it('keeps discovery counts and queries out of other tabs', async () => {
-    services.discover = vi
-      .fn()
-      .mockResolvedValue(
-        Array.from({ length: 50 }, (_, n) => ({ ...alpha, id: `result-${n}`, name: `Result ${n}` }))
-      );
+    services.discover = vi.fn().mockResolvedValue(
+      Array.from({ length: 50 }, (_, n) => ({
+        ...alpha,
+        id: `result-${n}`,
+        name: `Result ${n}`,
+      }))
+    );
     const app = await start();
-    await press(app, '\t');
+    await press(app, 'tab');
     await press(app, '/');
-    await press(app, 'pdf');
-    await press(app, '\r');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Discover · 50'));
-    await press(app, '\t');
-    expect(app.lastFrame()).toContain('Sources · 1');
-    expect(app.lastFrame()).not.toContain('50');
-    expect(app.lastFrame()).not.toContain('pdf');
-    await press(app, '\t');
-    expect(app.lastFrame()).toContain('Installed · 2');
-    expect(app.lastFrame()).not.toContain('50');
-    expect(app.lastFrame()).not.toContain('pdf');
+    app.type('pdf');
+    await press(app, 'enter');
+    await vi.waitFor(() => expect(screen(app)).toContain('Discover · 50'));
+    await press(app, 'tab');
+    expect(screen(app)).toContain('Sources · 1');
+    expect(screen(app)).not.toContain('50');
+    expect(screen(app)).not.toContain('pdf');
+    await press(app, 'tab');
+    expect(screen(app)).toContain('Installed · 2');
+    expect(screen(app)).not.toContain('50');
+    expect(screen(app)).not.toContain('pdf');
   });
   it('does not display background discovery activity or results on Installed', async () => {
     let finish!: (items: ManagerItem[]) => void;
@@ -411,35 +419,33 @@ describe('fullscreen manager navigation and operations', () => {
         })
     );
     const app = await start();
-    await press(app, '\t');
+    await press(app, 'tab');
     await press(app, '/');
-    await press(app, 'pdf');
-    await press(app, '\r');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Searching…'));
-    await press(app, '\u001b[D');
-    expect(app.lastFrame()).toContain('Installed · 2');
-    expect(app.lastFrame()).not.toContain('Searching');
-    await act(async () => {
-      finish(
-        Array.from({ length: 50 }, (_, n) => ({ ...alpha, id: `found-${n}`, name: `Found ${n}` }))
-      );
-    });
-    await press(app, '\u001b[B');
-    expect(app.lastFrame()).not.toContain('50');
-    await press(app, '\t');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Discover · 50'));
-    await press(app, '\u001b[D');
-    expect(app.lastFrame()).not.toContain('50');
+    app.type('pdf');
+    await press(app, 'enter');
+    await vi.waitFor(() => expect(screen(app)).toContain('Searching…'));
+    await press(app, 'left');
+    expect(screen(app)).toContain('Installed · 2');
+    expect(screen(app)).not.toContain('Searching');
+    finish(
+      Array.from({ length: 50 }, (_, n) => ({ ...alpha, id: `found-${n}`, name: `Found ${n}` }))
+    );
+    await press(app, 'down');
+    expect(screen(app)).not.toContain('50');
+    await press(app, 'tab');
+    await vi.waitFor(() => expect(screen(app)).toContain('Discover · 50'));
+    await press(app, 'left');
+    expect(screen(app)).not.toContain('50');
   });
   it('shows less common shortcuts only in the help view', async () => {
     const app = await start();
-    expect(app.lastFrame()).not.toContain('PgUp/PgDn');
-    expect(app.lastFrame()).toContain('? help');
+    expect(screen(app)).not.toContain('PgUp/PgDn');
+    expect(screen(app)).toContain('? help');
     await press(app, '?');
-    expect(app.lastFrame()).toContain('Keyboard shortcuts');
-    expect(app.lastFrame()).toContain('PgUp/PgDn');
-    await press(app, '\u001b');
-    expect(app.lastFrame()).not.toContain('Keyboard shortcuts');
+    expect(screen(app)).toContain('Keyboard shortcuts');
+    expect(screen(app)).toContain('PgUp/PgDn');
+    await press(app, 'escape');
+    expect(screen(app)).not.toContain('Keyboard shortcuts');
   });
   it('cancels a running operation with Escape', async () => {
     services.run = vi.fn(
@@ -450,9 +456,37 @@ describe('fullscreen manager navigation and operations', () => {
     );
     const app = await start();
     await press(app, 'c');
-    expect(app.lastFrame()).toContain('Operation running');
-    await press(app, '\u001b');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('Operation cancelled.'));
+    expect(screen(app)).toContain('Operation running');
+    await press(app, 'escape');
+    await vi.waitFor(() => expect(screen(app)).toContain('Operation cancelled.'));
+  });
+  it('aborts an operation and declines its pending audit when the app is disposed', async () => {
+    const decide = vi.fn();
+    vi.mocked(services.run).mockImplementationOnce(
+      async (_action, _items, _global, _output, _signal, approveAudit) => {
+        decide(
+          await approveAudit({
+            type: 'skm:audit-request',
+            id: 1,
+            message: 'Install the update for alpha anyway?',
+            details: 'Gen Agent Trust Hub · High risk',
+          })
+        );
+        return 0;
+      }
+    );
+
+    const app = await start();
+    await press(app, 'u');
+    await press(app, 'up');
+    await press(app, 'enter');
+    expect(screen(app)).toContain('Gen Agent Trust Hub · High risk');
+
+    const signal = vi.mocked(services.run).mock.calls[0]![4];
+    disposeApp?.();
+
+    expect(signal.aborted).toBe(true);
+    await vi.waitFor(() => expect(decide).toHaveBeenCalledWith(false));
   });
   it('scrolls through wrapped paragraphs and clamps at the end of output', async () => {
     services.inspect = vi
@@ -460,17 +494,17 @@ describe('fullscreen manager navigation and operations', () => {
       .mockResolvedValue('START ' + 'long paragraph '.repeat(300) + 'END OF DOCUMENT');
     const app = await start();
     await press(app, 'i');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('START'));
-    expect(app.lastFrame()).not.toContain('END OF DOCUMENT');
-    for (let n = 0; n < 10; n++) await press(app, '\u001b[6~');
-    expect(app.lastFrame()).toContain('END OF DOCUMENT');
-    await press(app, '\u001b[A');
-    expect(app.lastFrame()).not.toContain('END OF DOCUMENT');
+    await vi.waitFor(() => expect(screen(app)).toContain('START'));
+    expect(screen(app)).not.toContain('END OF DOCUMENT');
+    for (let n = 0; n < 10; n++) await press(app, 'pagedown');
+    expect(screen(app)).toContain('END OF DOCUMENT');
+    await press(app, 'up');
+    expect(screen(app)).not.toContain('END OF DOCUMENT');
   });
   it('reads SKILL.md in the fullscreen result pane', async () => {
     const app = await start();
     await press(app, 'i');
-    await vi.waitFor(() => expect(app.lastFrame()).toContain('# Alpha skill'));
+    await vi.waitFor(() => expect(screen(app)).toContain('# Alpha skill'));
     expect(services.run).not.toHaveBeenCalled();
   });
 });

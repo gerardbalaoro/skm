@@ -189,7 +189,7 @@ the lock's content hash is marked `modified`. A skill with no lock entry is mark
 
 ### Interactive Management
 
-Open the fullscreen manager in a terminal:
+The fullscreen manager requires Node.js 24 or later. Run it in a terminal.
 
 ```bash
 npx @gblab/skm list -i
@@ -220,8 +220,7 @@ or removes skills. If an audit flags a skill, the manager shows the findings and
 for approval before installation.
 
 `--agent` filters the list. Updates and removals apply to all agents in the selected
-scope. Interactive mode requires terminal input and output. Use `--json` with the
-standard list view for machine-readable output.
+scope. Use `--json` with the standard list view for machine-readable output.
 
 ## `skills find`
 

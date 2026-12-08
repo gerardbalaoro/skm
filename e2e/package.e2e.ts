@@ -7,7 +7,12 @@ import { cleanEnv } from './env.ts';
 
 const repoPkg = JSON.parse(
   readFileSync(resolve(import.meta.dirname, '..', 'package.json'), 'utf8')
-) as { name: string; version: string; dependencies: Record<string, string> };
+) as {
+  name: string;
+  version: string;
+  dependencies: Record<string, string>;
+  optionalDependencies: Record<string, string>;
+};
 
 describe('packed package', () => {
   it.skipIf(!inject('tarball'))('ships only the published files', async () => {
@@ -36,9 +41,17 @@ describe('packed package', () => {
     const installed = entries(modules);
     const manifest = JSON.parse(
       readFileSync(join(modules, inject('packageName'), 'package.json'), 'utf8')
-    ) as { dependencies?: Record<string, string> };
-    if (!process.env.SKILLS_E2E_PACKAGE)
+    ) as {
+      dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+    };
+    if (!process.env.SKILLS_E2E_PACKAGE) {
       expect(manifest.dependencies).toEqual(repoPkg.dependencies);
+      expect(manifest.optionalDependencies).toEqual(repoPkg.optionalDependencies);
+      for (const oldRenderer of ['ink', '@inkjs', 'ink-select-input', 'react']) {
+        expect(installed).not.toContain(oldRenderer);
+      }
+    }
     for (const dep of Object.keys(manifest.dependencies ?? {})) {
       expect(existsSync(join(modules, dep, 'package.json')), dep).toBe(true);
     }
@@ -48,22 +61,30 @@ describe('packed package', () => {
     }
   });
 
-  it.skipIf(inject('packageName') !== repoPkg.name)(
-    'loads the fullscreen renderer and its runtime dependencies from the installed package',
+  it.skipIf(!inject('tarball'))(
+    'loads the fullscreen manager on a supported Node.js version',
     async () => {
       const manifest = JSON.stringify(`${inject('packageName')}/package.json`);
       const script = [
+        "import assert from 'node:assert/strict';",
         "import { dirname, join } from 'node:path';",
         "import { fileURLToPath, pathToFileURL } from 'node:url';",
         `const root = dirname(fileURLToPath(import.meta.resolve(${manifest})));`,
-        "const app = await import(pathToFileURL(join(root, 'dist/_chunks/app.mjs')).href);",
-        'console.log(typeof app.ManagerApp);',
+        "const loadChunk = (name) => import(pathToFileURL(join(root, 'dist/_chunks', name)).href);",
+        "const { runManager } = await loadChunk('run.mjs');",
+        "assert.equal(typeof runManager, 'function');",
+        "if (Number(process.versions.node.split('.')[0]) < 24) {",
+        '  await assert.rejects(runManager(false), /Interactive list requires Node.js 24/);',
+        '} else {',
+        "  const { createManagerApp } = await loadChunk('app.mjs');",
+        "  assert.equal(typeof createManagerApp, 'function');",
+        "  assert.equal(typeof (await import('tui')).runApp, 'function');",
+        '}',
       ].join('\n');
-      const result = await exec(process.execPath, ['--input-type=module', '-e', script], {
+      await exec(process.execPath, ['--input-type=module', '-e', script], {
         cwd: inject('installDir'),
         env: cleanEnv(),
       });
-      expect(result.stdout.trim()).toBe('function');
     }
   );
 

@@ -10,6 +10,8 @@ export default defineBuildConfig({
       type: 'bundle',
       input: ['./src/cli.ts', './src/index.ts'],
       rolldown: {
+        // The fullscreen manager loads this optional dependency on Node 24+.
+        external: ['tui'],
         plugins: [
           // Guards the public API: the build fails when it changes. Run
           // `pnpm api:update` after an intended change (see docs/api.md).
