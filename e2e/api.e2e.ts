@@ -194,7 +194,10 @@ describe('programmatic API', () => {
       source: GITHUB,
       sourceType: 'github',
     });
-    expect(sandbox.globalLock().skills[ONE]!.skillFolderHash).toMatch(/^[0-9a-f]{40}$/);
+    // Both the GitHub tree and clone fallback paths record a usable hash.
+    expect(sandbox.globalLock().skills[ONE]!.skillFolderHash).toMatch(
+      /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+    );
 
     const cliList = await sandbox.skillsJson<JsonListEntry[]>(['ls', '-g']);
     expect(cliList.map((s) => s.name)).toEqual([ONE]);

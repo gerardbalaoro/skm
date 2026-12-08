@@ -174,8 +174,8 @@ describe.each(REPOS)('$source', (repo) => {
     const lock = sandbox.globalLock();
     expect(lock.version).toBe(3);
     expect(lock.skills[repo.one]).toMatchObject({ source: repo.source, sourceType: 'github' });
-    // The folder tree SHA is what `skills check`/`update` compare against.
-    expect(lock.skills[repo.one]!.skillFolderHash).toMatch(/^[0-9a-f]{40}$/);
+    // The lock uses a GitHub tree SHA or a content hash after a clone fallback.
+    expect(lock.skills[repo.one]!.skillFolderHash).toMatch(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 
     const listed = await sandbox.skillsJson<JsonListEntry[]>(['ls', '-g']);
     expect(listed.map((s) => s.name)).toEqual([repo.one]);
