@@ -357,7 +357,7 @@ describe('lock commit pin', () => {
       const check = cli('check', '-p', '--source', `https://github.com/${github}`);
       expect(check.exitCode).toBe(1);
       expect(check.stdout).toContain(
-        '2 skill(s) can be updated; run npx skills update with the same filters'
+        '2 skill(s) can be updated; run npx @gblab/skm update with the same filters'
       );
       expect(check.stdout).not.toContain('unselected has an update');
       expect(readLock()).toEqual(before);
@@ -404,7 +404,7 @@ describe('lock commit pin', () => {
 
     const result = cli('update', '-p', '-y', 'owner/skills');
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('npx skills update --source owner/skills');
+    expect(result.stdout).toContain('npx @gblab/skm update --source owner/skills');
   });
 
   describe('experimental_sync', () => {

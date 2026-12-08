@@ -151,5 +151,5 @@ export async function getUpdateNotice(
   if (!count) return null;
   const scope = global ? 'global' : 'project';
   const verb = count === 1 ? 'skill has' : 'skills have';
-  return `${count} ${scope} ${verb} new updates. Run \`npx skills update ${global ? '-g' : '-p'}\` to update them.`;
+  return `${count} ${scope} ${verb} new updates. Run \`npx @gblab/skm update ${global ? '-g' : '-p'}\` to update them.`;
 }

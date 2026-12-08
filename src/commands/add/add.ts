@@ -21,6 +21,7 @@ import {
   withCanonicalGitHubRepo,
 } from '../../sources/parser.ts';
 import { searchMultiselect } from '../../ui/search-multiselect.ts';
+import { requestManagerAuditApproval } from '../../ui/manager/audit.ts';
 import type { Diagnostic } from 'nostics';
 import { diagnostics, formatError, gitCloneDiagnostics } from '../../diagnostics.ts';
 import {
@@ -242,10 +243,10 @@ export async function runAdd(args: string[], options: AddOptions = {}): Promise<
     );
     logInfo();
     logInfo(pc.dim('  Usage:'));
-    logInfo(`    ${pc.cyan('npx skills add')} ${pc.yellow('<source>')} ${pc.dim('[options]')}`);
+    logInfo(`    ${pc.cyan('npx @gblab/skm add')} ${pc.yellow('<source>')} ${pc.dim('[options]')}`);
     logInfo();
     logInfo(pc.dim('  Example:'));
-    logInfo(`    ${pc.cyan('npx skills add')} ${pc.yellow('vercel-labs/agent-skills')}`);
+    logInfo(`    ${pc.cyan('npx @gblab/skm add')} ${pc.yellow('vercel-labs/agent-skills')}`);
     logInfo();
     emitJsonAndExit(1, 'Missing required argument: source');
   }
@@ -768,6 +769,7 @@ export async function runAdd(args: string[], options: AddOptions = {}): Promise<
     // Wrapped in try/catch so a failed audit fetch never blocks installation.
     let auditDataForJson: AuditResponse | null = null;
     let hasFlaggedAudit = false;
+    let auditDetails = '';
     try {
       const auditData = await auditPromise;
       auditDataForJson = auditData;
@@ -782,18 +784,26 @@ export async function runAdd(args: string[], options: AddOptions = {}): Promise<
           ownerRepoForAudit
         );
         if (securityLines.length > 0) {
-          securityNote(securityLines.join('\n'), 'Security Risk Assessments');
+          auditDetails = securityLines.join('\n');
+          securityNote(auditDetails, 'Security Risk Assessments');
         }
       }
     } catch {
       // Silently skip — security info is advisory only
     }
 
-    if (!options.yes) {
-      const confirmed = await p.confirm({
-        message: 'Proceed with installation?',
-        ...(hasFlaggedAudit && { initialValue: false }),
-      });
+    const managerApproval = hasFlaggedAudit
+      ? requestManagerAuditApproval(() => ({
+          message: 'Proceed with installation?',
+          details: auditDetails,
+        }))
+      : undefined;
+    if (managerApproval || !options.yes) {
+      const confirmed = await (managerApproval ??
+        p.confirm({
+          message: 'Proceed with installation?',
+          ...(hasFlaggedAudit && { initialValue: false }),
+        }));
 
       if (p.isCancel(confirmed) || !confirmed) {
         await cleanup(tempDir);
@@ -1088,13 +1098,13 @@ export async function promptForFindSkills(
         });
       } catch {
         p.log.warn('Failed to install find-skills. You can try again with:');
-        diagnosticDetail(pc.dim('  npx skills add vercel-labs/skills@find-skills -g -y --all'));
+        diagnosticDetail(pc.dim('  npx @gblab/skm add vercel-labs/skills@find-skills -g -y --all'));
       }
     } else {
       // User declined - dismiss the prompt
       await dismissPrompt('findSkillsPrompt');
       p.log.message(
-        pc.dim('You can install it later with: npx skills add vercel-labs/skills@find-skills')
+        pc.dim('You can install it later with: npx @gblab/skm add vercel-labs/skills@find-skills')
       );
     }
   } catch {
@@ -1102,7 +1112,7 @@ export async function promptForFindSkills(
   }
 }
 
-const ADD_OPTIONS = {
+export const ADD_OPTIONS = {
   global: { type: 'boolean', short: 'g' },
   project: { type: 'boolean', short: 'p' },
   yes: { type: 'boolean', short: 'y' },

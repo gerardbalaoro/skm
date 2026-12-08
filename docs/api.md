@@ -5,11 +5,11 @@ scaffolders) can install and manage skills without spawning the CLI or
 sharing the terminal with it.
 
 ```bash
-npm install skills
+npm install @gblab/skm
 ```
 
 ```ts
-import { detectAgents, installSkills, resolveSource } from 'skills';
+import { detectAgents, installSkills, resolveSource } from '@gblab/skm';
 
 const { agents } = await detectAgents({ cwd });
 
@@ -141,7 +141,7 @@ Options passed to a call take precedence over `config`, which takes
 precedence over the defaults.
 
 ```ts
-import { installSkills, loadConfig, type SkillsConfig } from 'skills';
+import { installSkills, loadConfig, type SkillsConfig } from '@gblab/skm';
 
 const config: SkillsConfig = {
   scope: 'project', // 'project' | 'global'
@@ -196,7 +196,7 @@ Check one code with `diagnostics.SKILLS_X.is(error)`, or any code of the
 catalog with `diagnostics.is(error)`:
 
 ```ts
-import { diagnostics, installSkills } from 'skills';
+import { diagnostics, installSkills } from '@gblab/skm';
 
 try {
   await installSkills(source, options);

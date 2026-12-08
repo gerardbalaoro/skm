@@ -15,6 +15,7 @@ interface ListOptions {
   global?: boolean;
   agent?: string[];
   json?: boolean;
+  interactive?: boolean;
   noConfig?: boolean;
 }
 
@@ -30,11 +31,18 @@ export function parseListOptions(args: string[]): ListOptions {
     global: { type: 'boolean', short: 'g' },
     project: { type: 'boolean', short: 'p' },
     json: { type: 'boolean' },
+    interactive: { type: 'boolean', short: 'i' },
     'no-config': { type: 'boolean' },
     agent: { type: 'list', short: 'a', value: 'an agent name' },
   });
   const global = values.global ? true : values.project ? false : undefined;
-  return { global, json: values.json, agent: values.agent, noConfig: values['no-config'] };
+  return {
+    global,
+    json: values.json,
+    agent: values.agent,
+    interactive: values.interactive,
+    noConfig: values['no-config'],
+  };
 }
 
 /** Listing is read-only, so an unusable lock only costs source info. */
@@ -77,6 +85,23 @@ export async function runList(args: string[], config?: SkillsConfig): Promise<vo
     }
 
     agentFilter = options.agent as AgentType[];
+  }
+
+  if (options.interactive) {
+    if (options.json) {
+      throw diagnostics.SKILLS_MANAGEMENT_FAILED({
+        reason: 'Cannot combine --interactive and --json.',
+      });
+    }
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      throw diagnostics.SKILLS_MANAGEMENT_FAILED({
+        reason:
+          'Interactive list requires a terminal. Use skills list or skills list --json in scripts.',
+      });
+    }
+    const { runManager } = await import('../ui/manager/run.ts');
+    await runManager(scope, agentFilter, options.noConfig);
+    return;
   }
 
   const installedSkills = await listInstalledSkills({

@@ -2001,7 +2001,7 @@ describe('Update Cleanup Unit Tests', () => {
         '/tmp/repo'
       );
       const output = stripAnsi(logSpy.mock.calls.flat().join('\n'));
-      expect(output).toContain('npx skills update -p --prune');
+      expect(output).toContain('npx @gblab/skm update -p --prune');
       logSpy.mockRestore();
     });
 
@@ -2010,7 +2010,7 @@ describe('Update Cleanup Unit Tests', () => {
       vi.mocked(p.confirm).mockResolvedValue(false);
       await promptDeletions('owner/repo', ['skill-b'], false, {}, undefined, '/tmp/repo');
       const output = stripAnsi(logSpy.mock.calls.flat().join('\n'));
-      expect(output).toContain('npx skills update -p --prune');
+      expect(output).toContain('npx @gblab/skm update -p --prune');
       logSpy.mockRestore();
     });
 
@@ -2064,7 +2064,7 @@ describe('Update Cleanup Unit Tests', () => {
       await updateGlobalSkills({ yes: true });
       const output = stripAnsi(logSpy.mock.calls.flat().join('\n'));
       expect(output).toContain('1 new skill available from owner/repo: skill-b');
-      expect(output).toContain('npx skills update -g --discover');
+      expect(output).toContain('npx @gblab/skm update -g --discover');
       logSpy.mockRestore();
     });
 
@@ -2107,7 +2107,7 @@ describe('Update Cleanup Unit Tests', () => {
       expect(output).toContain(
         '7 new skills available from owner/repo: s1, s2, s3, s4, s5, and 2 more'
       );
-      expect(output).toContain('npx skills update -g --discover');
+      expect(output).toContain('npx @gblab/skm update -g --discover');
       logSpy.mockRestore();
     });
 
@@ -2173,7 +2173,7 @@ describe('Update Cleanup Unit Tests', () => {
       await updateProjectSkills({ yes: true });
       const output = stripAnsi(logSpy.mock.calls.flat().join('\n'));
       expect(output).toContain('1 new skill available from owner/repo: skill-b');
-      expect(output).toContain('npx skills update -p --discover');
+      expect(output).toContain('npx @gblab/skm update -p --discover');
       logSpy.mockRestore();
     });
   });

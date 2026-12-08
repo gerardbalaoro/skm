@@ -426,7 +426,7 @@ interface WellKnownSourceSkill extends Skill {
   wellKnown: WellKnownSkill;
 }
 
-function isWellKnownSourceSkill(skill: Skill): skill is WellKnownSourceSkill {
+export function isWellKnownSourceSkill(skill: Skill): skill is WellKnownSourceSkill {
   return 'wellKnown' in skill;
 }
 

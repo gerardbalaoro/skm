@@ -64,6 +64,78 @@ describe('install', () => {
     );
   }
 
+  describe('npm restore filters', () => {
+    beforeEach(() => {
+      writeFileSync(
+        join(testDir, 'package.json'),
+        JSON.stringify({
+          dependencies: { 'fixture-lib': '1.0.0', 'other-lib': '1.0.0' },
+        })
+      );
+      const skills: Record<string, unknown> = {};
+      for (const [name, pkg] of [
+        ['alpha', 'fixture-lib'],
+        ['beta', 'other-lib'],
+      ] as const) {
+        const dir = join(testDir, 'node_modules', pkg);
+        writeSkill(join(dir, 'skills', name), name);
+        writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: pkg, version: '1.0.0' }));
+        skills[name] = {
+          source: pkg,
+          sourceType: 'node_modules',
+          skillPath: `skills/${name}/SKILL.md`,
+          version: '1.0.0',
+          computedHash: 'x',
+        };
+      }
+      writeFileSync(join(testDir, 'skills-lock.json'), JSON.stringify({ version: 2, skills }));
+    });
+
+    it.each(
+      ['install', 'i'].flatMap((command) =>
+        ['--include', '--exclude'].flatMap((filter) =>
+          ['space', 'equals'].map((style) => ({ command, filter, style }))
+        )
+      )
+    )('$command routes $filter ($style) to lockfile restore', ({ command, filter, style }) => {
+      const args = [
+        command,
+        ...(style === 'space' ? [filter, 'fixture-lib'] : [`${filter}=fixture-lib`]),
+        '--no-frozen-lockfile',
+        '-a',
+        'universal',
+      ];
+      const lockPath = join(testDir, 'skills-lock.json');
+      const before = readFileSync(lockPath, 'utf8');
+      const dry = runCli([...args, '--dry-run'], testDir);
+      expect(dry.exitCode, dry.stdout + dry.stderr).toBe(0);
+      expect(readFileSync(lockPath, 'utf8')).toBe(before);
+      expect(installed('alpha')).toBe(false);
+      expect(installed('beta')).toBe(false);
+
+      const restored = runCli(args, testDir);
+      expect(restored.exitCode, restored.stdout + restored.stderr).toBe(0);
+      expect(installed('alpha')).toBe(filter === '--include');
+      expect(installed('beta')).toBe(filter === '--exclude');
+      expect(
+        existsSync(join(testDir, 'node_modules', 'fixture-lib', 'skills', 'alpha', 'SKILL.md'))
+      ).toBe(true);
+      expect(
+        existsSync(join(testDir, 'node_modules', 'other-lib', 'skills', 'beta', 'SKILL.md'))
+      ).toBe(true);
+    });
+
+    it.each(['install', 'i'])('%s rejects a missing filter value before restoring', (command) => {
+      const before = readFileSync(join(testDir, 'skills-lock.json'), 'utf8');
+      const result = runCli([command, '--include', '--dry-run'], testDir);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain('--include requires a pattern');
+      expect(readFileSync(join(testDir, 'skills-lock.json'), 'utf8')).toBe(before);
+      expect(installed('alpha')).toBe(false);
+      expect(installed('beta')).toBe(false);
+    });
+  });
+
   it('upgrades a v1 lock in place, keeping installed skills that match it', async () => {
     writeSkill(join(testDir, 'src-a', 'alpha'), 'alpha');
     writeSkill(join(testDir, '.agents', 'skills', 'alpha'), 'alpha');

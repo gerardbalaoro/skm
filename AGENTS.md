@@ -4,20 +4,22 @@ This file provides guidance to AI coding agents working on the `skills` CLI code
 
 ## Project Overview
 
-`skills` is the CLI for the open agent skills ecosystem.
+`skm` extends the upstream `skills` CLI and publishes as `@gblab/skm`. The package provides both executables.
 
 ## Commands
 
-| Command                       | Description                                         |
-| ----------------------------- | --------------------------------------------------- |
-| `skills`                      | Show banner with available commands                 |
-| `skills add <pkg>`            | Install skills from git repos, URLs, or local paths |
-| `skills use <pkg>@<skill>`    | Use one skill without installing                    |
-| `skills install`              | Restore skills from skills-lock.json                |
-| `skills sync`                 | Sync skills from node_modules into agent dirs       |
-| `skills list`                 | List installed skills (alias: `ls`)                 |
-| `skills update [skills...]`   | Update skills to latest versions                    |
-| `skills init [name]`          | Create a new SKILL.md template                      |
+| Command                     | Description                                         |
+| --------------------------- | --------------------------------------------------- |
+| `skills`                    | Show banner with available commands                 |
+| `skills add <pkg>`          | Install skills from git repos, URLs, or local paths |
+| `skills use <pkg>@<skill>`  | Use one skill without installing                    |
+| `skills install [-g]`       | Restore skills from the project or global lockfile  |
+| `skills sync`               | Sync skills from node_modules into agent dirs       |
+| `skills list`               | List installed skills (alias: `ls`)                 |
+| `skills list -i`            | Open the fullscreen terminal manager                |
+| `skills update [skills...]` | Update skills to latest versions                    |
+| `skills prune [skills...]`  | Review and remove tracked skills deleted upstream   |
+| `skills init [name]`        | Create a new SKILL.md template                      |
 
 Aliases: `skills a` works for `add`. `skills i` works for `install`; with a source, `install` behaves like `add`. `skills ls` works for `list`. The pre-1.9 names `experimental_install` and `experimental_sync` remain compatibility aliases for `install` and `sync`.
 
@@ -82,7 +84,7 @@ src/
     ├── telemetry.ts   # Anonymous usage tracking
     └── test-utils.ts  # Test utilities
 
-Unit tests sit next to their module as `*.test.ts`.
+The fullscreen manager lives in `src/ui/manager/`. Unit tests sit next to their module as `*.test.ts`.
 
 tests/
 ├── cross-platform-paths.test.ts # Path normalization across platforms
@@ -145,7 +147,7 @@ v1 and v2 locks are migrated on read. Entries keep their source, path, and times
 
 ## Public API
 
-`src/index.ts` is the package's library entry (`import { installSkills } from 'skills'`).
+`src/index.ts` is the package's library entry (`import { installSkills } from '@gblab/skm'`).
 Its surface is snapshotted by [tsnapi](https://github.com/antfu/tsnapi) into
 `__snapshots__/tsnapi/`, and `pnpm build` fails when it changes. After an intended change run
 `pnpm api:update` (additive) or `pnpm api:update:breaking`, and commit the snapshot.
@@ -200,7 +202,7 @@ pnpm test
 
 # Production e2e (packs, installs the tarball in a clean prefix, hits live sources)
 pnpm test:e2e
-SKILLS_E2E_PACKAGE=skills@latest pnpm test:e2e  # test a published version instead
+SKILLS_E2E_PACKAGE=@gblab/skm@latest pnpm test:e2e  # test a published version instead
 SKILLS_E2E_KEEP=1 pnpm test:e2e                 # keep the scratch dir for debugging
 
 # Run specific test file(s)
@@ -246,13 +248,8 @@ CI will fail if code is not properly formatted.
 
 ## Publishing
 
-```bash
-# 1. Bump version in package.json
-# 2. Build
-pnpm build
-# 3. Publish
-npm publish
-```
+Add a Changeset for user-facing changes. Releases come from `dev`. Keep `main` as the upstream mirror.
+Read [the release guide](docs/releasing.md) when preparing a release or changing the publish workflow.
 
 ## Adding a New Agent
 

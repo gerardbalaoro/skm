@@ -73,7 +73,7 @@ function matchesInstalledCopy(reference: string, installed: string): boolean {
 }
 
 /** Refuse to follow source symlinks or mistake an invalid SKILL.md for a deletion. */
-async function upstreamPathIsMissing(checkout: string, skillPath: string): Promise<boolean> {
+export async function upstreamPathIsMissing(checkout: string, skillPath: string): Promise<boolean> {
   if (isAbsolute(skillPath)) return false;
   const parts = skillPath.split(/[\\/]/).filter(Boolean);
   if (parts.some((part) => part === '.' || part === '..')) return false;
@@ -136,7 +136,7 @@ export async function pruneSkipReason(
       return 'the original installed contents cannot be verified';
 
     const cwd = await realpath(process.cwd());
-    const currentEntries = (await readLocalLock(cwd)).skills;
+    const currentEntries = (await readLocalLock(cwd, { persistMigration: false })).skills;
     const current = currentEntries[name];
     const folderName = sanitizeName(name);
     if (!current || PRUNE_LOCK_FIELDS.some((field) => current[field] !== entry[field])) {

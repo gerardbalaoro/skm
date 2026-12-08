@@ -68,11 +68,11 @@ describe('update discovery for tracked Git sources', () => {
     expect(withoutDiscover.exitCode).toBe(0);
     expect(withoutDiscover.stdout).toContain('1 new skill available');
     expect(withoutDiscover.stdout).toContain('beta');
-    expect(withoutDiscover.stdout).toContain('npx skills update -p --discover');
+    expect(withoutDiscover.stdout).toContain('npx @gblab/skm update -p --discover');
     expect(projectLock().beta).toBeUndefined();
     const result = cli(['update', '-p', '-y', '--discover']);
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).not.toContain('npx skills update -p --discover');
+    expect(result.stdout).not.toContain('npx @gblab/skm update -p --discover');
     expect(projectLock().beta).toMatchObject({
       sourceType: 'git',
       sourceUrl: url,
@@ -362,10 +362,10 @@ describe('update discovery for tracked Git sources', () => {
     expect(withoutDiscover.exitCode).toBe(0);
     expect(withoutDiscover.stdout).toContain('1 new skill available');
     expect(withoutDiscover.stdout).toContain('beta');
-    expect(withoutDiscover.stdout).toContain('npx skills update -g --discover');
+    expect(withoutDiscover.stdout).toContain('npx @gblab/skm update -g --discover');
     const result = cli(['update', '-g', '-y', '--discover']);
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).not.toContain('npx skills update -g --discover');
+    expect(result.stdout).not.toContain('npx @gblab/skm update -g --discover');
     const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
     expect(lock.skills.beta).toMatchObject({
       sourceType: 'git',

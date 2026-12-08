@@ -170,7 +170,7 @@ describe('command option parsers reject unknown options', () => {
 
   it('rejects unknown options in throwing parsers', () => {
     expect(() => parseInitOptions(['--global'])).toThrow('Unknown option: --global');
-    expect(() => parseInstallOptions(['--global'])).toThrow('Unknown option: --global');
+    expect(() => parseInstallOptions(['--all'])).toThrow('Unknown option: --all');
     expect(() => parseListOptions(['--all'])).toThrow('Unknown option: --all');
     expect(() => parseRemoveOptions(['--dry-run'])).toThrow('Unknown option: --dry-run');
     expect(() => parseSyncOptions(['--force'])).toThrow('Unknown option: --force');

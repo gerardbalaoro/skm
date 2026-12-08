@@ -78,7 +78,7 @@ describe('getUpdateNotice', () => {
     );
 
     expect(await getUpdateNotice(true)).toBe(
-      '2 global skills have new updates. Run `npx skills update -g` to update them.'
+      '2 global skills have new updates. Run `npx @gblab/skm update -g` to update them.'
     );
     // One anonymous request per repo and ref
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -88,7 +88,7 @@ describe('getUpdateNotice', () => {
 
     // Skills the running install is rewriting are left out
     expect(await getUpdateNotice(true, { exclude: ['b'] })).toBe(
-      '1 global skill has new updates. Run `npx skills update -g` to update them.'
+      '1 global skill has new updates. Run `npx @gblab/skm update -g` to update them.'
     );
   });
 
@@ -111,7 +111,7 @@ describe('getUpdateNotice', () => {
     );
 
     expect(await getUpdateNotice(false, { cwd: '/project' })).toBe(
-      '1 project skill has new updates. Run `npx skills update -p` to update them.'
+      '1 project skill has new updates. Run `npx @gblab/skm update -p` to update them.'
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

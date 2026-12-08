@@ -1,6 +1,10 @@
-# skills
+# skm
 
-The CLI for the open agent skills ecosystem.
+A fork of the [Vercel Labs skills CLI](https://github.com/vercel-labs/skills) with a fullscreen terminal manager.
+
+To install globally, run `npm install -g @gblab/skm`. The package provides both `skm` and `skills`.
+If you have installed upstream `skills` globally, remove it first with `npm uninstall -g skills`.
+To run the manager without a global installation, use `npx @gblab/skm list -i`.
 
 Agent skills are reusable instructions that teach coding agents how to perform tasks,
 from reviewing code to working with a library. Discover skills at [skills.sh](https://skills.sh).
@@ -10,11 +14,8 @@ Supports **OpenCode**, **Claude Code**, **Codex**, **Cursor**, and [75 more](doc
 <!-- agent-list:end -->
 
 <p>
-  <a href="https://vercel.com/labs#labs-products"><img alt="Vercel Labs Product" src="https://img.shields.io/badge/LABS-PRODUCT-0a0a0a.svg?style=for-the-badge&amp;logo=Vercel&amp;labelColor=000000" height="28"></a>
-  <a href="https://www.npmjs.com/package/skills"><img alt="npm version: skills" src="https://img.shields.io/npm/v/skills.svg?style=for-the-badge&amp;labelColor=000000" height="28"></a>
-  <a href="https://github.com/vercel-labs/skills/blob/main/LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/vercel-labs/skills.svg?style=for-the-badge&amp;labelColor=000000" height="28"></a>
-  <a href="https://www.npmjs.com/package/skills"><img alt="npm downloads per month: skills" src="https://img.shields.io/npm/dm/skills.svg?style=for-the-badge&amp;labelColor=000000&amp;label=npm%20downloads" height="28"></a>
-  <a href="https://skills.sh/vercel-labs/skills"><img alt="skills.sh" src="https://skills.sh/b/vercel-labs/skills?style=for-the-badge" height="28"></a>
+  <a href="https://github.com/gerardbalaoro/skm/stargazers"><img alt="GitHub stars: skm" src="https://img.shields.io/github/stars/gerardbalaoro/skm?style=for-the-badge&amp;logo=github&amp;labelColor=000000" height="28"></a>
+  <a href="https://github.com/gerardbalaoro/skm/blob/dev/LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/gerardbalaoro/skm.svg?style=for-the-badge&amp;labelColor=000000" height="28"></a>
 </p>
 
 ## Install a Skill
@@ -22,7 +23,7 @@ Supports **OpenCode**, **Claude Code**, **Codex**, **Cursor**, and [75 more](doc
 Requires Node.js 22.20 or later. Run this from your project:
 
 ```bash
-npx skills add vercel-labs/agent-skills
+npx @gblab/skm add vercel-labs/agent-skills
 ```
 
 Choose the skills and coding agents to install to. Skills are installed to the current
@@ -30,10 +31,10 @@ project by default; add `-g` to make them available across projects.
 
 ```bash
 # Choose one skill and agent
-npx skills add vercel-labs/agent-skills --skill web-design-guidelines -a claude-code
+npx @gblab/skm add vercel-labs/agent-skills --skill web-design-guidelines -a claude-code
 
 # Browse available skills
-npx skills find
+npx @gblab/skm find
 ```
 
 See the [installation reference](docs/commands.md#skills-add) for source formats,
@@ -41,26 +42,29 @@ private repositories, and all options.
 
 ## Other Commands
 
-| Command                           | Description                      |
-| --------------------------------- | -------------------------------- |
-| `npx skills find [query]`         | Search for skills                |
-| `npx skills install`              | Restore skills from the lock     |
-| `npx skills sync`                 | Sync skills from npm packages    |
-| `npx skills list`                 | List installed skills            |
-| `npx skills use <source>@<skill>` | Use one skill without installing |
-| `npx skills check`                | Check for available updates      |
-| `npx skills update [skills...]`   | Update installed skills          |
-| `npx skills remove [skills...]`   | Remove installed skills          |
-| `npx skills init [name]`          | Create a skill template          |
+| Command                               | Description                            |
+| ------------------------------------- | -------------------------------------- |
+| `npx @gblab/skm find [query]`         | Search for skills                      |
+| `npx @gblab/skm install [source]`     | Restore skills or add from a source    |
+| `npx @gblab/skm sync`                 | Sync skills from npm packages          |
+| `npx @gblab/skm list`                 | List installed skills                  |
+| `npx @gblab/skm list -i`              | Open the fullscreen manager            |
+| `npx @gblab/skm use <source>@<skill>` | Use one skill without installing       |
+| `npx @gblab/skm check`                | Check for available updates            |
+| `npx @gblab/skm update [skills...]`   | Update installed skills                |
+| `npx @gblab/skm prune [skills...]`    | Remove tracked skills deleted upstream |
+| `npx @gblab/skm remove [skills...]`   | Remove installed skills                |
+| `npx @gblab/skm init [name]`          | Create a skill template                |
+| `npx @gblab/skm config`               | View or edit YAML configuration        |
 
-Read the [CLI reference](docs/commands.md) or run `npx skills --help` for examples and options.
+Read the [CLI reference](docs/commands.md) or run `npx @gblab/skm --help` for examples and options.
 
 ## Use a Skill Without Installing
 
 Generate a prompt for a skill, or launch a supported coding agent with it:
 
 ```bash
-npx skills use vercel-labs/agent-skills@web-design-guidelines --agent claude-code
+npx @gblab/skm use vercel-labs/agent-skills@web-design-guidelines --agent claude-code
 ```
 
 Omit `--agent` to print the prompt instead. See [`skills use`](docs/commands.md#skills-use).
@@ -70,8 +74,8 @@ Omit `--agent` to print the prompt instead. See [`skills use`](docs/commands.md#
 Some npm packages bundle instructions for your agent alongside their code. Sync links them into your project so they update with the dependency, and also installs skill packs declared in `package.json`:
 
 ```bash
-npm install -D skills agent-browser
-npx skills sync -y
+npm install -D @gblab/skm agent-browser
+npx @gblab/skm sync -y
 ```
 
 See the [`skills sync` reference](docs/commands.md#skills-sync) for options, the `skills` field, and the [RFC](https://github.com/vercel-labs/skills/issues/2323) behind it.
@@ -81,7 +85,7 @@ See the [`skills sync` reference](docs/commands.md#skills-sync) for options, the
 Project installs are recorded in `skills-lock.json`. Commit it, then restore the skills on another machine or in CI:
 
 ```bash
-npx skills install
+npx @gblab/skm install
 ```
 
 See the [`skills install` reference](docs/commands.md#skills-install) for options.
@@ -121,7 +125,7 @@ See [all supported agents, installation paths, and compatibility](docs/agents.md
 ## Creating Skills
 
 ```bash
-npx skills init my-skill
+npx @gblab/skm init my-skill
 ```
 
 Edit the generated `SKILL.md` with instructions for your agent.
@@ -133,7 +137,8 @@ See [creating and sharing skills](docs/creating-skills.md) for the format and di
 - [Supported agents](docs/agents.md): agent names, skill directories, and compatibility
 - [Creating skills](docs/creating-skills.md): frontmatter, repository layouts, and plugins
 - [Troubleshooting and configuration](docs/troubleshooting.md): common problems, environment variables, and telemetry
-- [Programmatic API](docs/api.md): install and manage skills from your own tools with `import { installSkills } from 'skills'`
+- [Programmatic API](docs/api.md): install and manage skills from your own tools with `import { installSkills } from '@gblab/skm'`
+- [Release guide](docs/releasing.md): prepare and publish fork releases
 
 ## Telemetry
 

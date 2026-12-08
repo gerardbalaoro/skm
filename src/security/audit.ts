@@ -9,6 +9,7 @@ import { pc } from '../ui/color.ts';
 import { mapConcurrent } from '../utils/concurrency.ts';
 import { isEnabled as isTelemetryEnabled } from '../utils/telemetry.ts';
 import { isAuditExcluded } from '../config/schema.ts';
+import { requestManagerAuditApproval } from '../ui/manager/audit.ts';
 
 const AUDIT_URL = 'https://www.skills.sh/tele/audit';
 const AUDIT_DETAIL_URL = 'https://skills.sh/api/v1/skills/audit';
@@ -539,12 +540,16 @@ export async function confirmFlaggedSkill(
 ): Promise<boolean> {
   if (!flagged) return true;
   reportFlaggedAudit(flagged);
-  if (!options.prompt) return true;
   const safeName = sanitizeMetadata(auditSkillDisplayName(flagged.skill));
-  const confirmed = await p.confirm({
+  const managerApproval = requestManagerAuditApproval(() => ({
     message: options.message(safeName),
-    initialValue: false,
-  });
+    details: formatFlaggedFindings([{ displayName: safeName, findings: flagged.findings }]).join(
+      '\n'
+    ),
+  }));
+  if (!managerApproval && !options.prompt) return true;
+  const confirmed = await (managerApproval ??
+    p.confirm({ message: options.message(safeName), initialValue: false }));
   if (confirmed !== true) {
     options.onDecline?.(safeName);
     return false;

@@ -4,7 +4,8 @@ import { pc } from '../ui/color.ts';
 import { getLockedSkillState, readLocalLock } from '../lock/local.ts';
 import { fetchSources, installFromSource, renameSkill } from './add/pipeline.ts';
 import { verifyCliArgs } from './args.ts';
-import { runSync } from './sync.ts';
+import { runSync, type SyncOptions } from './sync.ts';
+import { runGlobalRestore } from './restore-global.ts';
 import {
   agents,
   detectInstalledAgents,
@@ -61,8 +62,13 @@ export async function resolveRestoreAgents(
   return [...new Set([...chosen, ...filterAllowed(getUniversalAgents())])];
 }
 
-export interface InstallFromLockOptions {
+export interface InstallFromLockOptions extends Pick<
+  SyncOptions,
+  'include' | 'exclude' | 'copy' | 'cleanup' | 'recursive' | 'remote'
+> {
   agent?: string[];
+  global?: boolean;
+  yes?: boolean;
   dryRun?: boolean;
   frozenLockfile?: boolean;
   force?: boolean;
@@ -70,8 +76,17 @@ export interface InstallFromLockOptions {
   noTelemetry?: boolean;
 }
 
-const INSTALL_OPTIONS = {
+export const INSTALL_OPTIONS = {
   agent: { type: 'list', short: 'a', value: 'an agent name' },
+  global: { type: 'boolean', short: 'g' },
+  project: { type: 'boolean', short: 'p' },
+  yes: { type: 'boolean', short: 'y' },
+  copy: { type: 'boolean' },
+  'no-cleanup': { type: 'boolean' },
+  'no-remote': { type: 'boolean' },
+  recursive: { type: 'boolean', short: 'r' },
+  include: { type: 'list', value: 'a pattern' },
+  exclude: { type: 'list', value: 'a pattern' },
   'dry-run': { type: 'boolean' },
   'frozen-lockfile': { type: 'boolean' },
   'no-frozen-lockfile': { type: 'boolean' },
@@ -84,6 +99,14 @@ export function parseInstallOptions(args: string[]): { options: InstallFromLockO
   const { values } = verifyCliArgs(args, INSTALL_OPTIONS);
   const options: InstallFromLockOptions = {};
   if (values.agent) options.agent = values.agent;
+  if (values.global) options.global = true;
+  if (values.yes) options.yes = true;
+  if (values.copy) options.copy = true;
+  if (values['no-cleanup']) options.cleanup = false;
+  if (values['no-remote']) options.remote = false;
+  if (values.recursive) options.recursive = true;
+  if (values.include) options.include = values.include;
+  if (values.exclude) options.exclude = values.exclude;
   if (values['dry-run']) options.dryRun = true;
   if (values['frozen-lockfile']) options.frozenLockfile = true;
   if (values['no-frozen-lockfile']) options.frozenLockfile = false;
@@ -112,6 +135,12 @@ export async function runInstallFromLock(
 ): Promise<void> {
   const cwd = process.cwd();
   const installOptions = parsedOptions ?? parseInstallOptions(args).options;
+  if (installOptions.global) {
+    await runGlobalRestore(installOptions, async () =>
+      resolveRestoreAgents(installOptions.agent, cwd, config?.agents)
+    );
+    return;
+  }
   const frozen = installOptions.frozenLockfile ?? isCI();
   const force = installOptions.force ?? false;
   // A v1 lock is rewritten as v2 unless this run must not write the lock
@@ -128,7 +157,7 @@ export async function runInstallFromLock(
     }
     p.log.warn('No project skills found in skills-lock.json');
     p.log.info(
-      `Add project-level skills with ${pc.cyan('npx skills add <package>')} (without ${pc.cyan('-g')})`
+      `Add project-level skills with ${pc.cyan('npx @gblab/skm add <package>')} (without ${pc.cyan('-g')})`
     );
     return;
   }
@@ -333,7 +362,7 @@ export async function runInstallFromLock(
     );
     try {
       await runSync(args, {
-        dryRun: installOptions.dryRun,
+        ...installOptions,
         frozenLockfile: frozen,
         yes: true,
         agent: targetAgents,

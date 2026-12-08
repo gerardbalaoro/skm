@@ -14,9 +14,9 @@ export interface ListLockEntry {
 }
 
 /** The read-only comparison shared by CLI and API listings of one scope. */
-export async function getSkillListState(
+export async function getSkillListState<Entry extends ListLockEntry>(
   installed: InstalledSkill[],
-  locked: Record<string, ListLockEntry>,
+  locked: Record<string, Entry>,
   cwd: string,
   filterByAgent: boolean
 ) {

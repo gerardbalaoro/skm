@@ -16,6 +16,9 @@ describe('skills CLI', () => {
       expect(output).toContain('update');
       expect(output).toContain('Add Options:');
       expect(output).toContain('Use Options:');
+      expect(output).toContain('Prune Options:');
+      expect(output).toContain('-i, --interactive');
+      expect(output).toContain('Restore from the global lock');
       expect(output).toContain('-g, --global');
       expect(output).toContain('-a, --agent');
       expect(output).toContain('-s, --skill');
@@ -52,10 +55,10 @@ describe('skills CLI', () => {
       const result = runCli([]);
       const output = stripLogo(result.stdout);
       expect(output).toContain('The open agent skills ecosystem');
-      expect(output).toContain('npx skills add');
-      expect(output).toContain('npx skills use');
-      expect(output).toContain('npx skills update');
-      expect(output).toContain('npx skills init');
+      expect(output).toContain('npx @gblab/skm add');
+      expect(output).toContain('npx @gblab/skm use');
+      expect(output).toContain('npx @gblab/skm update');
+      expect(output).toContain('npx @gblab/skm init');
       expect(output).toContain('skills.sh');
     });
   });
@@ -94,6 +97,7 @@ describe('skills CLI', () => {
       ['add --help routes to top-level help', 'add'],
       ['update --help routes to top-level help', 'update'],
       ['check --help routes to top-level help', 'check'],
+      ['prune --help routes to top-level help', 'prune'],
       ['list --help routes to top-level help', 'list'],
       ['init --help routes to top-level help', 'init'],
       ['find --help routes to top-level help', 'find'],

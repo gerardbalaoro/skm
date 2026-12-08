@@ -1,7 +1,7 @@
 {
-  "name": "skills",
-  "version": "1.10.1",
-  "description": "The open agent skills ecosystem",
+  "name": "@gblab/skm",
+  "version": "0.1.1",
+  "description": "Agent skill management with a fullscreen terminal interface",
   "type": "module",
   "exports": {
     ".": {
@@ -13,8 +13,8 @@
   },
   "types": "./dist/index.d.mts",
   "bin": {
-    "skills": "./bin/cli.mjs",
-    "add-skill": "./bin/cli.mjs"
+    "skm": "./bin/cli.mjs",
+    "skills": "./bin/cli.mjs"
   },
   "files": [
     "dist",
@@ -22,7 +22,8 @@
     "docs",
     "schema",
     "README.md",
-    "ThirdPartyNoticeText.txt"
+    "ThirdPartyNoticeText.txt",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "node scripts/generate-licenses.ts && obuild",
@@ -38,7 +39,11 @@
     "test": "vitest",
     "test:e2e": "vitest run --config e2e/vitest.config.ts",
     "type-check": "tsc --noEmit && tsc --noEmit -p e2e",
-    "publish:snapshot": "npm version prerelease --preid=snapshot --no-git-tag-version && npm publish --tag snapshot"
+    "publish:snapshot": "npm version prerelease --preid=snapshot --no-git-tag-version && npm publish --tag snapshot",
+    "changeset": "changeset",
+    "release:version": "changeset version && pnpm install --lockfile-only --ignore-scripts",
+    "release": "pnpm build && changeset publish",
+    "release:check": "pnpm format:check && pnpm type-check && vitest run && vitest run --config e2e/vitest.config.ts e2e/package.e2e.ts e2e/api.e2e.ts"
   },
   "lint-staged": {
     "src/**/*.ts": "prettier --write",
@@ -133,19 +138,22 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vercel-labs/skills.git"
+    "url": "git+https://github.com/gerardbalaoro/skm.git"
   },
-  "homepage": "https://github.com/vercel-labs/skills#readme",
+  "homepage": "https://github.com/gerardbalaoro/skm#readme",
   "bugs": {
-    "url": "https://github.com/vercel-labs/skills/issues"
+    "url": "https://github.com/gerardbalaoro/skm/issues"
   },
   "author": "",
   "license": "MIT",
   "devDependencies": {
+    "@changesets/cli": "^3.0.3",
     "@clack/prompts": "^1.9.0",
     "@types/node": "^22.20.5",
+    "@types/react": "^19.3.0",
     "@vercel/detect-agent": "^1.2.7",
     "husky": "^9.1.7",
+    "ink-testing-library": "^4.0.0",
     "license-checker": "25.0.1",
     "lint-staged": "^17.6.0",
     "obuild": "^0.4.45",
@@ -162,8 +170,17 @@
   },
   "packageManager": "pnpm@12.18.0",
   "dependencies": {
+    "@inkjs/ui": "^2.0.0",
+    "ink": "^8.0.0",
+    "ink-select-input": "^6.2.0",
     "nostics": "^1.4.0",
+    "react": "^19.3.1",
     "tar": "^8.1.2",
+    "wrap-ansi": "^10.0.2",
     "yaml": "^2.9.1"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }

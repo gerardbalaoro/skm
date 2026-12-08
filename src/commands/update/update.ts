@@ -1,4 +1,4 @@
-import { constants, existsSync, lstatSync, readdirSync, realpathSync } from 'fs';
+import { constants, existsSync, lstatSync, realpathSync } from 'fs';
 import { access } from 'fs/promises';
 import { basename, join, dirname, relative, sep } from 'path';
 import * as p from '@clack/prompts';
@@ -309,94 +309,11 @@ export function parseUpdateOptions(args: string[]): UpdateCheckOptions {
   return options;
 }
 
-/**
- * Check whether the current working directory has project-level skills.
- * Returns true if either:
- * - skills-lock.json exists in cwd, OR
- * - .agents/skills/ contains at least one subdirectory with a SKILL.md
- */
-export function hasProjectSkills(cwd?: string): boolean {
-  const dir = cwd || process.cwd();
-
-  // Check 1: skills-lock.json exists
-  const lockPath = join(dir, 'skills-lock.json');
-  if (existsSync(lockPath)) {
-    return true;
-  }
-
-  // Check 2: .agents/skills/ has at least one skill
-  const skillsDir = join(dir, '.agents', 'skills');
-  try {
-    const entries = readdirSync(skillsDir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (entry.isDirectory()) {
-        const skillMd = join(skillsDir, entry.name, 'SKILL.md');
-        if (existsSync(skillMd)) {
-          return true;
-        }
-      }
-    }
-  } catch {
-    // Directory doesn't exist
-  }
-
-  return false;
-}
-
-/**
- * Determine the update/check scope via interactive prompt or auto-detection.
- */
-export async function resolveUpdateScope(options: UpdateCheckOptions): Promise<UpdateScope> {
-  if (options.skills && options.skills.length > 0) {
-    if (options.global) return 'global';
-    if (options.project) return 'project';
-    return 'both';
-  }
-
-  if (options.global && options.project) {
-    return 'both';
-  }
-  if (options.global) {
-    return 'global';
-  }
-  if (options.project) {
-    return 'project';
-  }
-  if (options.config?.scope) {
-    return options.config.scope;
-  }
-
-  if (options.yes || !process.stdin.isTTY) {
-    return hasProjectSkills() ? 'project' : 'global';
-  }
-
-  const scope = await p.select({
-    message: 'Update scope',
-    options: [
-      {
-        value: 'project' as UpdateScope,
-        label: 'Project',
-        hint: 'Update skills in current directory',
-      },
-      {
-        value: 'global' as UpdateScope,
-        label: 'Global',
-        hint: 'Update skills in home directory',
-      },
-      {
-        value: 'both' as UpdateScope,
-        label: 'Both',
-        hint: 'Update all skills',
-      },
-    ],
-  });
-
-  if (p.isCancel(scope)) {
-    p.cancel('Cancelled');
-    process.exit(0);
-  }
-
-  return scope as UpdateScope;
+export function resolveUpdateScope(options: UpdateCheckOptions): UpdateScope {
+  if (options.global && options.project) return 'both';
+  if (options.global) return 'global';
+  if (options.project) return 'project';
+  return options.config?.scope ?? 'project';
 }
 
 export function matchesSkillFilter(name: string, filter?: string[]): boolean {
@@ -468,7 +385,7 @@ export function printSkippedSkills(skipped: SkippedSkill[]): void {
       const names = skills.map((s) => sanitizeMetadata(s.name)).join(', ');
       console.log(`  ${TEXT}•${RESET} ${names} ${DIM}(${reason})${RESET}`);
     }
-    console.log(`    ${DIM}To update: ${TEXT}npx skills add ${source} -g -y${RESET}`);
+    console.log(`    ${DIM}To update: ${TEXT}npx @gblab/skm add ${source} -g -y${RESET}`);
   }
 }
 
@@ -492,7 +409,7 @@ function getProjectSkillsForUpdate(
 
 function printPruneTip(): void {
   console.log(
-    `  ${DIM}Tip: To remove verified deleted skills, run${RESET} ${TEXT}npx skills update -p --prune${RESET}`
+    `  ${DIM}Tip: To remove verified deleted skills, run${RESET} ${TEXT}npx @gblab/skm update -p --prune${RESET}`
   );
 }
 
@@ -712,7 +629,7 @@ function printNewSkills(baseUrl: string, newSkills: string[], isGlobal: boolean)
     `  ${DIM}${newSkills.length} new skill(s) available from this source:${RESET} ${names.join(', ')}`
   );
   console.log(
-    `    ${DIM}To install: ${TEXT}npx skills add ${baseUrl} --skill ${names.join(' ')}${isGlobal ? ' -g' : ''}${RESET}`
+    `    ${DIM}To install: ${TEXT}npx @gblab/skm add ${baseUrl} --skill ${names.join(' ')}${isGlobal ? ' -g' : ''}${RESET}`
   );
 }
 
@@ -989,7 +906,7 @@ function printNewGitSkillsTip(source: string, newSkills: string[], isGlobal: boo
     `${indent}${DIM}${label} from ${sanitizeMetadata(source)}${listed ? ':' : ''}${RESET}${listed}`
   );
   console.log(
-    `${indent}  ${DIM}Tip: To install new skills, run${RESET} ${TEXT}npx skills update ${scopeFlag} --discover${RESET}`
+    `${indent}  ${DIM}Tip: To install new skills, run${RESET} ${TEXT}npx @gblab/skm update ${scopeFlag} --discover${RESET}`
   );
 }
 
@@ -1335,7 +1252,9 @@ export async function updateGlobalSkills(
   if (skillNames.length === 0) {
     if (!options.skills && !options.source) {
       console.log(`${DIM}No global skills tracked in lock file.${RESET}`);
-      console.log(`${DIM}Install skills with${RESET} ${TEXT}npx skills add <package> -g${RESET}`);
+      console.log(
+        `${DIM}Install skills with${RESET} ${TEXT}npx @gblab/skm add <package> -g${RESET}`
+      );
     }
     return { successCount, failCount, checkedCount: 0 };
   }
@@ -1801,7 +1720,7 @@ export async function updateProjectSkills(
     if (!options.skills && !options.source) {
       console.log(`${DIM}No project skills to update.${RESET}`);
       console.log(
-        `${DIM}Install project skills with${RESET} ${TEXT}npx skills add <package>${RESET}`
+        `${DIM}Install project skills with${RESET} ${TEXT}npx @gblab/skm add <package>${RESET}`
       );
     }
     return { successCount, failCount, foundCount: 0 };
@@ -2150,7 +2069,7 @@ export function printLegacyProjectSkills(
     const reinstall = buildLocalUpdateSource(skill.entry);
     console.log(`  ${TEXT}•${RESET} ${sanitizeMetadata(skill.name)}`);
     if (reinstall) {
-      console.log(`    ${DIM}To refresh: ${TEXT}npx skills add ${reinstall} -y${RESET}`);
+      console.log(`    ${DIM}To refresh: ${TEXT}npx @gblab/skm add ${reinstall} -y${RESET}`);
     } else {
       console.log(
         `    ${DIM}To refresh: reinstall using the original full Git URL; this lock entry only has an ambiguous shorthand.${RESET}`
@@ -2180,7 +2099,7 @@ export async function runUpdate(
       if (compareUrl) console.log(`  Repository changes: ${compareUrl}`);
     };
   }
-  const scope = await resolveUpdateScope(options);
+  const scope = resolveUpdateScope(options);
 
   if (options.skills && mode === 'update') {
     console.log(`${TEXT}Updating ${options.skills.join(', ')}…${RESET}`);
@@ -2225,7 +2144,7 @@ export async function runUpdate(
     const source = options.skills.find((name) => name.includes('/'));
     if (source) {
       console.log(
-        `${DIM}To filter by source, run${RESET} ${TEXT}npx skills ${mode} --source ${source}${RESET}`
+        `${DIM}To filter by source, run${RESET} ${TEXT}npx @gblab/skm ${mode} --source ${source}${RESET}`
       );
     }
   }
@@ -2240,8 +2159,8 @@ export async function runUpdate(
   }
   if (outdatedCount > 0) {
     const command = options.source
-      ? `${BOLD}npx skills update${RESET}${TEXT} with the same filters`
-      : `${BOLD}npx skills update${RESET}${TEXT}`;
+      ? `${BOLD}npx @gblab/skm update${RESET}${TEXT} with the same filters`
+      : `${BOLD}npx @gblab/skm update${RESET}${TEXT}`;
     console.log(
       `${TEXT}${outdatedCount} skill(s) can be updated; run ${command} to install${RESET}`
     );
@@ -2250,7 +2169,7 @@ export async function runUpdate(
   if (modifiedCount > 0) {
     const hint = options.source
       ? ''
-      : `; run ${BOLD}npx skills install --force${RESET}${TEXT} to restore them`;
+      : `; run ${BOLD}npx @gblab/skm install --force${RESET}${TEXT} to restore them`;
     console.log(`${TEXT}${modifiedCount} skill(s) differ from skills-lock.json${hint}${RESET}`);
     process.exitCode = 1;
   }
