@@ -226,7 +226,7 @@ export async function resolveParentSymlinks(path: string): Promise<string> {
 }
 
 /** Inspect only the part of the path below its shared ancestor with the reference path. */
-async function hasDirectorySymlink(path: string, referencePath: string): Promise<boolean> {
+export async function hasDirectorySymlink(path: string, referencePath: string): Promise<boolean> {
   let dir = resolve(path);
   while (!isPathSafe(dir, referencePath)) {
     if ((await lstat(dir)).isSymbolicLink()) return true;

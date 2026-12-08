@@ -1,9 +1,9 @@
 import { lstat, readdir, realpath } from 'fs/promises';
-import { dirname, join, relative, sep } from 'path';
+import { dirname, join, parse, relative, sep } from 'path';
 import { isDeepStrictEqual } from 'util';
 import * as p from '@clack/prompts';
 import { agents } from '../../agents/definitions.ts';
-import { getCanonicalPath, getInstallPath } from '../../agents/installer.ts';
+import { getCanonicalPath, getInstallPath, hasDirectorySymlink } from '../../agents/installer.ts';
 import type { SkillsConfig } from '../../api/types.ts';
 import { diagnostics, formatError } from '../../diagnostics.ts';
 import { readSkillLock, type SkillLockEntry } from '../../lock/global.ts';
@@ -70,10 +70,21 @@ async function globalCopyState(name: string, entry: SkillLockEntry): Promise<Glo
   for (const path of paths) {
     try {
       const stats = await lstat(path);
-      const parent = await realpath(dirname(path));
-      if (parent !== dirname(path) && parent !== dirname(canonical)) return 'unsafe';
+      const parent = dirname(path);
+      if (
+        (await hasDirectorySymlink(parent, parse(parent).root)) &&
+        (path === canonical ||
+          (await realpath(parent)) !== (await realpath(dirname(canonical)).catch(() => null)))
+      ) {
+        return 'unsafe';
+      }
       if (stats.isSymbolicLink()) {
-        if (path === canonical || (await realpath(path)) !== canonical) return 'unsafe';
+        if (
+          path === canonical ||
+          (await realpath(path)) !== (await realpath(canonical).catch(() => null))
+        ) {
+          return 'unsafe';
+        }
         continue;
       }
       if (!stats.isDirectory()) return 'unsafe';
