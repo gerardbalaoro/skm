@@ -1,24 +1,26 @@
 #!/usr/bin/env node
 
-import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'fs';
-import { basename, join, dirname } from 'path';
+import { readFileSync } from 'fs';
+import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { stringify as stringifyYaml } from 'yaml';
-import { runAdd, parseAddOptions, ADD_OPTIONS, initTelemetry } from './add.ts';
-import { diagnostics, formatError, isDiagnostic } from './diagnostics.ts';
-import { runFind } from './find.ts';
-import { runInstallFromLock } from './install.ts';
-import { runGlobalRestore } from './restore-global.ts';
-import { runPrune } from './prune.ts';
-import { runList } from './list.ts';
-import { removeCommand, parseRemoveOptions } from './remove.ts';
-import { runSync, parseSyncOptions, SYNC_OPTIONS } from './sync.ts';
-import { parseCliArgs, throwFirstError } from './cli-args.ts';
-import { flushTelemetry } from './telemetry.ts';
-import { isRunningInAgent } from './detect-agent.ts';
-import { runUpdate } from './update.ts';
-import { runUse, parseUseOptions } from './use.ts';
-import { BOLD, DIM, GRAYS, RESET, TEXT } from './color.ts';
+import { ADD_OPTIONS, runAdd, parseAddOptions } from './commands/add/add.ts';
+import { initTelemetry } from './commands/add/pipeline.ts';
+import { parseCliArgs } from './commands/args.ts';
+import { runConfig } from './commands/config.ts';
+import { loadCliConfig } from './config/cli.ts';
+import { diagnostics, formatError } from './diagnostics.ts';
+import { runFind, parseFindOptions } from './commands/find.ts';
+import { runInit, parseInitOptions } from './commands/init.ts';
+import { INSTALL_OPTIONS, runInstallFromLock, parseInstallOptions } from './commands/install.ts';
+import { runList } from './commands/list.ts';
+import { removeCommand, parseRemoveOptions } from './commands/remove.ts';
+import { runSync, parseSyncOptions } from './commands/sync.ts';
+import { flushTelemetry } from './utils/telemetry.ts';
+import { isRunningInAgent } from './agents/detect.ts';
+import { runPrune } from './commands/update/standalone-prune.ts';
+import { runUpdate } from './commands/update/update.ts';
+import { runUse, parseUseOptions } from './commands/use.ts';
+import { BOLD, DIM, GRAYS, RESET, TEXT } from './ui/color.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -77,13 +79,16 @@ function showBanner(): void {
   );
   console.log();
   console.log(
-    `  ${DIM}$${RESET} ${TEXT}npx @gblab/skm install${RESET} ${DIM}Restore from skills-lock.json${RESET}`
+    `  ${DIM}$${RESET} ${TEXT}npx @gblab/skm install${RESET}              ${DIM}Restore from skills-lock.json${RESET}`
   );
   console.log(
     `  ${DIM}$${RESET} ${TEXT}npx @gblab/skm init ${DIM}[name]${RESET}          ${DIM}Create a new skill${RESET}`
   );
   console.log(
-    `  ${DIM}$${RESET} ${TEXT}npx @gblab/skm sync${RESET}    ${DIM}Sync skills from node_modules${RESET}`
+    `  ${DIM}$${RESET} ${TEXT}npx @gblab/skm sync${RESET}                 ${DIM}Sync skills from node_modules${RESET}`
+  );
+  console.log(
+    `  ${DIM}$${RESET} ${TEXT}npx @gblab/skm config${RESET}               ${DIM}View and edit YAML configuration${RESET}`
   );
   console.log();
   console.log(`${DIM}try:${RESET} npx @gblab/skm add vercel-labs/agent-skills`);
@@ -105,6 +110,7 @@ function showHelp(): void {
     ['skills remove web-design', 'remove by name'],
     ['skills rm --global frontend-design'],
     ['skills list', 'list project skills'],
+    ['skills list -i', 'open the fullscreen manager'],
     ['skills ls -g', 'list global skills'],
     ['skills ls -a claude-code', 'filter by agent'],
     ['skills ls --json', 'JSON output'],
@@ -115,9 +121,13 @@ function showHelp(): void {
     ['skills update my-skill', 'update a single skill'],
     ['skills update -g', 'update global skills only'],
     ['skills install', 'restore from skills-lock.json'],
+    ['skills install -g', 'restore from the global lock'],
+    ['skills prune --dry-run', 'preview confirmed deletions'],
     ['skills init my-skill'],
     ['skills sync', 'sync from node_modules'],
     ['skills sync -y', 'sync without prompts'],
+    ['skills config', 'show effective configuration'],
+    ['skills config set -g scope global', 'set global default scope'],
   ];
   const exampleWidth = Math.max(
     ...examples.filter(([, description]) => description).map(([command]) => command.length)
@@ -141,67 +151,83 @@ ${BOLD}Manage Skills:${RESET}
                             https://github.com/vercel-labs/agent-skills
   use <package>@<skill>
                        Generate a prompt for using one skill without installing it
-  install [source]    Restore the lockfile, or add a source (-g for global)
-  prune [skills]      Remove skills confirmed deleted upstream
   remove [skills]      Remove installed skills
   list, ls             List installed skills
+  prune [skills...]    Remove skills confirmed deleted upstream
   find [query]         Search for skills interactively
 
 ${BOLD}Find Options:${RESET}
   --owner <owner>        Search only repositories from a GitHub owner
 
 ${BOLD}Updates:${RESET}
+  check [skills...]    Check for available updates
   update [skills...]   Update skills to latest versions (alias: upgrade)
 
 ${BOLD}Update Options:${RESET}
   -g, --global           Update global skills only
   -p, --project          Update project skills only
   -y, --yes              Skip confirmation prompts
-  Default scope is project; -g selects global, -g -p selects both
+  Scope defaults to project unless configured. Use -g -p to select both scopes.
+  --source <source>      Only check or update skills from this lock source
+  --prune                Remove verified project skills deleted upstream
+  --discover             Install new skills from tracked Git sources
+  --bypass-audit         Skip skills.sh security audit checks
 
-${BOLD}Prune Options:${RESET}
-  -g, --global           Prune global skills (default: project)
-  --dry-run              Preview confirmed deletions without removing
-  -y, --yes              Confirm removal (local edits are retained)
-
-${BOLD}List Options:${RESET}
-  -i, --interactive      Search, inspect, check, update and remove skills
-
-${BOLD}Project:${RESET}
+${BOLD}Restore and Project Tools:${RESET}
+  install [package]    Restore skills from a lock file (alias: i)
+                       With a package, works like add
   init [name]          Initialize a skill (creates <name>/SKILL.md or ./SKILL.md)
   sync                 Sync skills from node_modules into agent directories
+  config [subcommand]  View, edit, and validate local/global YAML configuration
 
 ${BOLD}Install Options:${RESET}
+  -g, --global           Restore from the global lock
+  -p, --project          Restore from the project lock (default)
   -a, --agent <agents>   Link to these agents (default: last selected, else detected)
   --dry-run              Show what would be restored without installing anything
   --frozen-lockfile      Fail instead of changing skills-lock.json (default in CI)
   --no-frozen-lockfile   Allow skills-lock.json to change in CI
   --force                Reinstall skills that are already installed
+  Project restore also accepts --include, --exclude, --recursive, --copy,
+  --no-cleanup, and --no-remote for skills from node_modules.
 
 ${BOLD}Add Options:${RESET}
   -g, --global           Install skill globally (user-level) instead of project-level
+  -p, --project          Install skill to the current project (overrides scope: global)
   -a, --agent <agents>   Specify agents to install to (use '*' for all agents)
-  -s, --skill <skills>   Specify skill names to install (use '*' for all skills)
+  -s, --skill <skills>   Specify skill names or glob patterns (use '*' for all skills)
   -l, --list             List available skills in the repository without installing
   -y, --yes              Skip confirmation prompts
   --copy                 Copy files instead of symlinking to agent directories
+  --symlink              Symlink to agent directories (overrides mode: copy)
   --rename <name>        Install the one selected skill under a new name
   --metadata <json>      Attach valid JSON to the install telemetry event
   --subagent <names>     Install to Eve subagents (use 'root' for the root agent)
   --all                  Shorthand for --skill '*' --agent '*' -y
   --full-depth           Search all subdirectories even when a root SKILL.md exists
+  --no-full-depth        Disable full-depth discovery (overrides fullDepth: true)
+  --no-lockfile          Skip writing skills-lock.json or the global lock file
+  --no-telemetry         Disable telemetry for this invocation
+  --no-config            Ignore local and global YAML config files
   --json                 Output results as JSON (machine-readable, no ANSI codes)
+  -q, --quiet            Suppress informational output
+  --audit                Run skills.sh security audit checks (overrides audit: false)
+  --bypass-audit         Skip skills.sh security audit checks
+  --gitignore            Add project-scoped installed skill paths to .gitignore
+  --no-gitignore         Do not modify .gitignore (overrides gitignore: always)
 
 ${BOLD}Use Options:${RESET}
   -s, --skill <skill>    Specify the skill to use
   -a, --agent <agent>    Start one supported agent interactively
   --full-depth           Search all subdirectories even when a root SKILL.md exists
+  --bypass-audit         Skip skills.sh security audit checks
 
 ${BOLD}Remove Options:${RESET}
   -g, --global           Remove from global scope
   -a, --agent <agents>   Remove from specific agents (omit to clean all agent links)
   -s, --skill <skills>   Specify skills to remove (use '*' for all skills)
   -y, --yes              Skip confirmation prompts
+  -q, --quiet            Suppress informational output
   --all                  Remove every installed skill (-y implied). Do not combine with named skills.
   
 ${BOLD}Sync Options:${RESET}
@@ -213,11 +239,20 @@ ${BOLD}Sync Options:${RESET}
   --no-remote            Skip git sources listed in package.json skills fields
   --frozen-lockfile      Fail instead of changing skills-lock.json (default in CI)
   --no-frozen-lockfile   Allow skills-lock.json to change in CI
+  --gitignore [mode]     Manage .gitignore for synced skills: auto, always, never (default: auto)
+  --no-gitignore         Do not modify .gitignore
   -r, --recursive        Also sync the dependencies of each workspace package
   --include <patterns>   Only sync matching packages (<pkg>) or skills (<pkg>#<skill>)
   --exclude <patterns>   Skip matching packages (<pkg>) or skills (<pkg>#<skill>)
 
+${BOLD}Prune Options:${RESET}
+  -g, --global           Prune from the global lock
+  -p, --project          Prune from the project lock
+  --dry-run              Preview confirmed deletions without removing skills
+  -y, --yes              Remove verified skills without prompting
+
 ${BOLD}List Options:${RESET}
+  -i, --interactive     Open the fullscreen manager
   -g, --global           List global skills (default: project)
   -a, --agent <agents>   Filter by specific agents
   --json                 Output as JSON (machine-readable, no ANSI codes)
@@ -249,6 +284,7 @@ ${BOLD}Options:${RESET}
   -a, --agent        Remove from specific agents (omit to clean all agent links)
   -s, --skill        Specify skills to remove (use '*' for all skills)
   -y, --yes          Skip confirmation prompts
+  -q, --quiet        Suppress informational output
   --all              Remove every installed skill (-y implied). Do not combine with named skills.
 
 ${BOLD}Examples:${RESET}
@@ -262,69 +298,6 @@ ${BOLD}Examples:${RESET}
 
 Discover more skills at ${TEXT}https://skills.sh/${RESET}
 `);
-}
-
-function runInit(args: string[]): void {
-  const cwd = process.cwd();
-  const skillName = args[0] || basename(cwd);
-  const hasName = args[0] !== undefined;
-
-  const skillDir = hasName ? join(cwd, skillName) : cwd;
-  const skillFile = join(skillDir, 'SKILL.md');
-  const displayPath = hasName ? `${skillName}/SKILL.md` : 'SKILL.md';
-
-  if (existsSync(skillFile)) {
-    console.log(`${TEXT}Skill already exists at ${DIM}${displayPath}${RESET}`);
-    return;
-  }
-
-  if (hasName) {
-    mkdirSync(skillDir, { recursive: true });
-  }
-
-  const skillContent = `---
-name: ${stringifyYaml(skillName).trimEnd()}
-description: A brief description of what this skill does
----
-
-# ${skillName}
-
-Instructions for the agent to follow when this skill is activated.
-
-## When to use
-
-Describe when this skill should be used.
-
-## Instructions
-
-1. First step
-2. Second step
-3. Additional steps as needed
-`;
-
-  writeFileSync(skillFile, skillContent);
-
-  console.log(`${TEXT}Initialized skill: ${DIM}${skillName}${RESET}`);
-  console.log();
-  console.log(`${DIM}Created:${RESET}`);
-  console.log(`  ${displayPath}`);
-  console.log();
-  console.log(`${DIM}Next steps:${RESET}`);
-  console.log(`  1. Edit ${TEXT}${displayPath}${RESET} to define your skill instructions`);
-  console.log(
-    `  2. Update the ${TEXT}name${RESET} and ${TEXT}description${RESET} in the frontmatter`
-  );
-  console.log();
-  console.log(`${DIM}Publishing:${RESET}`);
-  console.log(
-    `  ${DIM}GitHub:${RESET}  Push to a repo, then ${TEXT}npx @gblab/skm add <owner>/<repo>${RESET}`
-  );
-  console.log(
-    `  ${DIM}URL:${RESET}     Host the file, then ${TEXT}npx @gblab/skm add https://example.com/${displayPath}${RESET}`
-  );
-  console.log();
-  console.log(`Browse existing skills for inspiration at ${TEXT}https://skills.sh/${RESET}`);
-  console.log();
 }
 
 // ============================================
@@ -358,6 +331,8 @@ async function main(): Promise<void> {
   ) {
     if (command === 'remove' || command === 'rm' || command === 'r') {
       showRemoveHelp();
+    } else if (command === 'config') {
+      await runConfig(['--help']);
     } else {
       showHelp();
     }
@@ -365,41 +340,52 @@ async function main(): Promise<void> {
   }
 
   switch (command) {
+    case 'config':
+      await runConfig(restArgs);
+      break;
     case 'find':
     case 'search':
     case 'f':
-    case 's':
+    case 's': {
+      const parsedFind = parseFindOptions(restArgs);
+      if (parsedFind.errors.length === 0) {
+        await loadCliConfig(restArgs);
+        if (!inAgent) {
+          showLogo();
+          console.log();
+        }
+      }
+      await runFind(restArgs, parsedFind);
+      break;
+    }
+    case 'init': {
+      const initOptions = parseInitOptions(restArgs);
       if (!inAgent) showLogo();
       console.log();
-      await runFind(restArgs);
+      runInit(restArgs, initOptions);
       break;
-    case 'init':
-      if (!inAgent) showLogo();
-      console.log();
-      runInit(restArgs);
-      break;
+    }
+    // Pre-1.9 name, kept as a compatibility alias
+    case 'experimental_install':
     case 'i':
     case 'install':
     case 'a':
     case 'add': {
-      if (command === 'i' || command === 'install') {
-        // Recognize restore option values before deciding whether a source was given.
-        const { values, positionals, errors } = parseCliArgs(restArgs, {
-          ...ADD_OPTIONS,
-          ...SYNC_OPTIONS,
-          force: { type: 'boolean' },
+      const isRestore =
+        command === 'experimental_install' ||
+        ((command === 'i' || command === 'install') &&
+          parseCliArgs(restArgs, { ...ADD_OPTIONS, ...INSTALL_OPTIONS }).positionals.length === 0);
+      if (isRestore) {
+        const { options: installOptions } = parseInstallOptions(restArgs);
+        const { config } = await loadCliConfig(restArgs, {
+          noConfig: installOptions.noConfig,
+          noTelemetry: installOptions.noTelemetry,
         });
-        if (positionals.length === 0) {
-          throwFirstError(errors);
-          if (!inAgent) showLogo();
-          if (values.global) await runGlobalRestore(restArgs);
-          else await runInstallFromLock(restArgs);
-          break;
-        }
+        if (!inAgent) showLogo();
+        await runInstallFromLock(restArgs, config, installOptions);
+        break;
       }
       const { source: addSource, options: addOpts, errors } = parseAddOptions(restArgs);
-      // JSON mode must keep stdout parseable — no logo
-      if (!inAgent && !addOpts.json) showLogo();
       if (errors.length > 0) {
         for (const error of errors) console.error(`Error: ${formatError(error)}`);
         // JSON mode promises exactly one JSON value on stdout, even here
@@ -407,7 +393,14 @@ async function main(): Promise<void> {
         process.exitCode = 1;
         break;
       }
-      await runAdd(addSource, addOpts);
+      // JSON mode must keep stdout parseable — no logo
+      if (!inAgent && !addOpts.json && !addOpts.quiet) showLogo();
+      const { config } = await loadCliConfig(restArgs, {
+        noConfig: addOpts.noConfig,
+        noTelemetry: addOpts.noTelemetry,
+        auditOverride: addOpts.audit,
+      });
+      await runAdd(addSource, { ...addOpts, config });
       break;
     }
     case 'use': {
@@ -416,37 +409,59 @@ async function main(): Promise<void> {
         options: useOptions,
         errors: useErrors,
       } = parseUseOptions(restArgs);
-      await runUse(useSource, useOptions, useErrors);
+      const { config } = await loadCliConfig(restArgs, {
+        noConfig: useOptions.noConfig,
+        auditOverride: useOptions.audit,
+      });
+      await runUse(useSource, { ...useOptions, config }, useErrors);
       break;
     }
     case 'remove':
     case 'rm':
     case 'r': {
       const { skills, options: removeOptions } = parseRemoveOptions(restArgs);
-      await removeCommand(skills, removeOptions);
+      const { config } = await loadCliConfig(restArgs, {
+        noConfig: removeOptions.noConfig,
+        noTelemetry: removeOptions.noTelemetry,
+      });
+      await removeCommand(skills, { ...removeOptions, config });
       break;
     }
     case 'sync':
+    // Pre-1.9 name, kept as a compatibility alias
     case 'experimental_sync': {
-      if (!inAgent) showLogo();
       const { options: syncOptions } = parseSyncOptions(restArgs);
-      await runSync(restArgs, syncOptions);
+      const { config } = await loadCliConfig(restArgs, {
+        noConfig: syncOptions.noConfig,
+        noTelemetry: syncOptions.noTelemetry,
+      });
+      if (!inAgent) showLogo();
+      await runSync(restArgs, { ...syncOptions, config });
       break;
     }
     case 'list':
-    case 'ls':
-      await runList(restArgs);
+    case 'ls': {
+      const { config } = await loadCliConfig(restArgs);
+      await runList(restArgs, config);
       break;
-    case 'prune':
-      await runPrune(restArgs);
+    }
+    case 'prune': {
+      const { config } = await loadCliConfig(restArgs);
+      await runPrune(restArgs, config);
       break;
+    }
     case 'check':
-      await runUpdate(restArgs, 'check');
-      break;
     case 'update':
-    case 'upgrade':
-      await runUpdate(restArgs);
+    case 'upgrade': {
+      const auditOverride = restArgs.includes('--audit')
+        ? true
+        : restArgs.includes('--bypass-audit')
+          ? false
+          : undefined;
+      const { config } = await loadCliConfig(restArgs, { auditOverride });
+      await runUpdate(restArgs, command === 'check' ? 'check' : 'update', config);
       break;
+    }
     case '--help':
     case '-h':
       showHelp();
@@ -467,14 +482,7 @@ async function main(): Promise<void> {
 // aborts the process with a libuv UV_HANDLE_CLOSING assertion.
 main()
   .catch((error: unknown) => {
-    if (
-      !isDiagnostic(
-        error,
-        'SKILLS_INVALID_LOCAL_LOCK',
-        'SKILLS_OPTION_REQUIRES_VALUE',
-        'SKILLS_OPTION_TAKES_NO_VALUE'
-      )
-    ) {
+    if (!diagnostics.is(error)) {
       throw error;
     }
     console.error(`Error: ${formatError(error)}`);

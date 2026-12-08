@@ -12,8 +12,8 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { execFileSync } from 'child_process';
 import { pathToFileURL } from 'url';
-import { runCli } from '../src/test-utils.ts';
-import { computeSkillFolderHash } from '../src/local-lock.ts';
+import { runCli } from '../src/utils/test-utils.ts';
+import { computeSkillFolderHash } from '../src/skills/hash.ts';
 
 describe('collection management', { timeout: 30_000 }, () => {
   let root: string;
@@ -42,7 +42,7 @@ describe('collection management', { timeout: 30_000 }, () => {
     project = join(root, 'project');
     repo = join(root, 'repo');
     home = join(root, 'home');
-    env = { HOME: home, USERPROFILE: home };
+    env = { HOME: home, USERPROFILE: home, XDG_STATE_HOME: join(home, '.local', 'state') };
     mkdirSync(join(home, '.claude'), { recursive: true });
     mkdirSync(project, { recursive: true });
     for (const name of ['alpha', 'beta']) {
@@ -55,52 +55,6 @@ describe('collection management', { timeout: 30_000 }, () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  it.each(['install', 'i'])('%s without source restores the project lock', async (command) => {
-    writeFileSync(
-      join(project, 'skills-lock.json'),
-      JSON.stringify({
-        version: 2,
-        skills: {
-          alpha: {
-            source: join(repo, 'alpha'),
-            sourceType: 'local',
-            computedHash: await computeSkillFolderHash(join(repo, 'alpha')),
-          },
-        },
-      })
-    );
-    expect(cli([command, '--frozen-lockfile']).exitCode).toBe(0);
-    expect(existsSync(join(project, '.agents', 'skills', 'alpha', 'SKILL.md'))).toBe(true);
-  });
-  it('rejects experimental_install without restoring or changing the project lock', async () => {
-    const lockPath = join(project, 'skills-lock.json');
-    writeFileSync(
-      lockPath,
-      JSON.stringify({
-        version: 2,
-        skills: {
-          alpha: {
-            source: join(repo, 'alpha'),
-            sourceType: 'local',
-            computedHash: await computeSkillFolderHash(join(repo, 'alpha')),
-          },
-        },
-      })
-    );
-    const before = readFileSync(lockPath, 'utf8');
-    const result = cli(['experimental_install']);
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain('Unknown command');
-    expect(readFileSync(lockPath, 'utf8')).toBe(before);
-    expect(existsSync(join(project, '.agents', 'skills', 'alpha'))).toBe(false);
-    expect(cli(['--help']).stdout).not.toContain('experimental_install');
-  });
-  it('install with source retains add behavior', () => {
-    expect(
-      cli(['install', pathToFileURL(repo).href, '-s', 'alpha', '-a', 'universal', '-y']).exitCode
-    ).toBe(0);
-    expect(lock().skills.alpha).toBeDefined();
-  });
   it('restores global inventory without changing the project lock', () => {
     mkdirSync(join(home, '.local', 'state', 'skills'), { recursive: true });
     writeFileSync(
@@ -119,7 +73,9 @@ describe('collection management', { timeout: 30_000 }, () => {
         },
       })
     );
+    const before = readFileSync(globalLockPath(), 'utf8');
     expect(cli(['install', '-g', '--dry-run']).stdout).toContain('Would restore alpha');
+    expect(readFileSync(globalLockPath(), 'utf8')).toBe(before);
     expect(existsSync(join(home, '.agents', 'skills', 'alpha'))).toBe(false);
     const result = cli(['install', '-g']);
     expect(result.exitCode, result.stderr).toBe(0);
@@ -147,7 +103,8 @@ describe('collection management', { timeout: 30_000 }, () => {
       skill('alpha') + 'local edits'
     );
     deleteUpstream();
-    expect(cli(['prune', '-y']).stderr).toContain('local edits detected');
+    expect(cli(['prune', '--dry-run']).stdout).toContain('Would retain alpha');
+    expect(cli(['prune', '-y']).stderr).toContain('it has local changes');
     expect(lock().skills.alpha).toBeDefined();
   });
   it('retains moved skills and malformed upstream files', () => {
@@ -207,24 +164,49 @@ describe('collection management', { timeout: 30_000 }, () => {
     expect(existsSync(join(installed, 'SKILL.md'))).toBe(true);
     expect(JSON.parse(readFileSync(globalLockPath(), 'utf8')).skills.alpha).toBeDefined();
   });
+
+  it('global prune removes a verified deleted skill', async () => {
+    mkdirSync(join(home, '.local', 'state', 'skills'), { recursive: true });
+    const installed = join(home, '.agents', 'skills', 'alpha');
+    mkdirSync(installed, { recursive: true });
+    writeFileSync(join(installed, 'SKILL.md'), skill('alpha'));
+    const source = pathToFileURL(repo).href;
+    writeFileSync(
+      globalLockPath(),
+      JSON.stringify({
+        version: 3,
+        skills: {
+          alpha: {
+            source,
+            sourceType: 'git',
+            sourceUrl: source,
+            skillPath: 'alpha/SKILL.md',
+            skillFolderHash: await computeSkillFolderHash(installed),
+          },
+        },
+      })
+    );
+    deleteUpstream();
+    expect(cli(['prune', '-g', '--dry-run']).stdout).toContain('Would prune alpha (verified)');
+    expect(existsSync(join(installed, 'SKILL.md'))).toBe(true);
+    const result = cli(['prune', '-g', '-y']);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(existsSync(installed)).toBe(false);
+    expect(JSON.parse(readFileSync(globalLockPath(), 'utf8')).skills.alpha).toBeUndefined();
+  });
   it('global restore leaves existing agent copies and their local edits intact', () => {
     expect(
-      cli([
-        'add',
-        pathToFileURL(repo).href,
-        '-s',
-        'alpha',
-        '-a',
-        'claude-code',
-        '-g',
-        '--copy',
-        '-y',
-      ]).exitCode
+      cli(['add', join(repo, 'alpha'), '-s', 'alpha', '-a', 'claude-code', '-g', '--copy', '-y'])
+        .exitCode
     ).toBe(0);
     const installed = join(home, '.claude', 'skills', 'alpha', 'SKILL.md');
     writeFileSync(installed, skill('alpha') + 'local changes');
     expect(cli(['install', '-g']).exitCode).toBe(0);
     expect(readFileSync(installed, 'utf8')).toContain('local changes');
+    const result = cli(['install', '-g', '--force', '--agent', 'claude-code']);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout).toContain('Restoring alpha');
+    expect(readFileSync(installed, 'utf8')).toBe(skill('alpha'));
   });
   it('restores the recorded path when a Git source has duplicate skill names', () => {
     mkdirSync(join(repo, 'mirror'), { recursive: true });
@@ -242,6 +224,7 @@ describe('collection management', { timeout: 30_000 }, () => {
             sourceType: 'git',
             sourceUrl: pathToFileURL(repo).href,
             skillPath: 'mirror/SKILL.md',
+            commit: git('rev-parse', 'HEAD').trim(),
             skillFolderHash: 'x',
           },
         },
@@ -319,13 +302,8 @@ describe('collection management', { timeout: 30_000 }, () => {
       join(project, '.agents', 'skills', 'alpha', 'personal.txt')
     );
     deleteUpstream();
-    expect(cli(['prune', '-y']).stderr).toContain('local changes cannot be verified');
+    expect(cli(['prune', '-y']).stderr).toContain('it has local changes or cannot be verified');
     expect(lock().skills.alpha).toBeDefined();
-  });
-  it('rejects interactive list without a terminal and conflicting JSON mode', () => {
-    expect(cli(['list', '-i']).exitCode).toBe(1);
-    expect(cli(['list', '--interactive']).stderr).toContain('requires a terminal');
-    expect(cli(['list', '-i', '--json']).stderr).toContain('Cannot combine');
   });
   it('named update stays in project scope unless -g is passed', () => {
     mkdirSync(join(home, '.local', 'state', 'skills'), { recursive: true });

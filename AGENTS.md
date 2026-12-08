@@ -4,28 +4,33 @@ This file provides guidance to AI coding agents working on the `skills` CLI code
 
 ## Project Overview
 
-`skills` is the CLI for the open agent skills ecosystem.
+`skm` extends the upstream `skills` CLI and publishes as `@gblab/skm`. The package provides both executables.
 
 ## Commands
 
-| Command                       | Description                                         |
-| ----------------------------- | --------------------------------------------------- |
-| `skills`                      | Show banner with available commands                 |
-| `skills add <pkg>`            | Install skills from git repos, URLs, or local paths |
-| `skills use <pkg>@<skill>`    | Use one skill without installing                    |
-| `skills install`              | Restore skills from skills-lock.json                |
-| `skills sync`                 | Sync skills from node_modules into agent dirs       |
-| `skills list`                 | List installed skills (alias: `ls`)                 |
-| `skills update [skills...]`   | Update skills to latest versions                    |
-| `skills init [name]`          | Create a new SKILL.md template                      |
+| Command                     | Description                                         |
+| --------------------------- | --------------------------------------------------- |
+| `skills`                    | Show banner with available commands                 |
+| `skills add <pkg>`          | Install skills from git repos, URLs, or local paths |
+| `skills use <pkg>@<skill>`  | Use one skill without installing                    |
+| `skills install [-g]`       | Restore skills from the project or global lockfile  |
+| `skills sync`               | Sync skills from node_modules into agent dirs       |
+| `skills list`               | List installed skills (alias: `ls`)                 |
+| `skills list -i`            | Open the fullscreen terminal manager                |
+| `skills update [skills...]` | Update skills to latest versions                    |
+| `skills prune [skills...]`  | Review and remove tracked skills deleted upstream   |
+| `skills init [name]`        | Create a new SKILL.md template                      |
 
-Aliases: `skills a` works for `add`. `skills i`, `skills install` (no args) restore from `skills-lock.json`. `skills ls` works for `list`. `skills sync` reads skills from npm dependencies (`experimental_sync` remains a compatibility alias).
+Aliases: `skills a` works for `add`. `skills i` works for `install`; with a source, `install` behaves like `add`. `skills ls` works for `list`. The pre-1.9 names `experimental_install` and `experimental_sync` remain compatibility aliases for `install` and `sync`.
 
 ## Architecture
 
 ```
 src/
 ├── index.ts         # Public library entry: named re-exports of src/api only
+├── cli.ts           # CLI entry point: command routing, banner, help
+├── diagnostics.ts   # nostics catalog of every error/warning code (SKILLS_<WHAT_WENT_WRONG>) + warn()/withWarnings()
+├── types.ts         # Shared TypeScript types
 ├── api/             # Programmatic API (see docs/api.md)
 │   ├── types.ts     # Hand-written public types (never alias internal types)
 │   ├── config.ts    # resolveConfig: call options > config > defaults; agent limits
@@ -34,42 +39,52 @@ src/
 │   ├── install.ts   # installSkills
 │   ├── list.ts      # listSkills
 │   └── remove.ts    # removeSkills
-├── cli.ts           # Main entry point, command routing, init/check/update
-├── cli.test.ts      # CLI tests
-├── cli-args.ts     # Shared subcommand option parsing (util.parseArgs)
-├── add.ts           # Core add command logic
-├── add-prompt.test.ts # Add prompt behavior tests
-├── add.test.ts      # Add command tests
-├── concurrency.ts   # Bounded parallel map for source clones/downloads (SKILLS_CLONE_CONCURRENCY)
-├── constants.ts      # Shared constants
-├── diagnostics.ts   # nostics catalog of every error/warning code (SKILLS_<WHAT_WENT_WRONG>)
-├── find.ts           # Find/search command
-├── list.ts          # List installed skills command
-├── list.test.ts     # List command tests
-├── remove.ts         # Remove command implementation
-├── remove.test.ts    # Remove command tests
-├── agents.ts        # Agent definitions and detection
-├── installer.ts     # Skill installation logic (symlink/copy) + listInstalledSkills
-├── skills.ts        # Skill discovery and parsing
-├── skill-lock.ts    # Global lock file management (~/.agents/.skill-lock.json)
-├── local-lock.ts    # Local lock file management (skills-lock.json, checked in)
-├── sync.ts          # Sync command - crawl node_modules for skills
-├── source-parser.ts # Parse git URLs, GitHub shorthand, local paths
-├── git.ts           # Git clone operations
-├── telemetry.ts     # Anonymous usage tracking
-├── types.ts         # TypeScript types
-├── plugin-manifest.ts # Plugin manifest discovery support
-├── prompts/         # Interactive prompt helpers
-│   └── search-multiselect.ts
-├── providers/       # Remote skill providers (GitHub, HuggingFace, Mintlify)
-│   ├── index.ts
-│   ├── registry.ts
-│   ├── types.ts
-│   └── wellknown.ts
-├── init.test.ts     # Init command tests
-├── use.ts           # Use command - generate a skill prompt or launch an agent
-├── use.test.ts      # Use command tests
-└── test-utils.ts    # Test utilities
+├── commands/        # One file (or folder) per CLI command
+│   ├── args.ts      # Shared subcommand option parsing (util.parseArgs)
+│   ├── add/
+│   │   ├── add.ts        # runAdd, parseAddOptions
+│   │   ├── well-known.ts # Well-known endpoint flow, skills.sh pack pointers
+│   │   ├── pipeline.ts   # Fetch -> install -> lock -> telemetry; shared by add, update, install, sync, API
+│   │   ├── targets.ts    # Agent/scope/mode selection and prompts, install targets
+│   │   └── output.ts     # Summary, result and security note rendering
+│   ├── update/
+│   │   ├── update.ts     # check/update: hash compare + in-process reinstall
+│   │   ├── source.ts     # Build the source string to reinstall a locked skill from
+│   │   ├── prune.ts      # --prune of verified deleted skills
+│   │   ├── relocation.ts # Follow skills that moved inside their repo
+│   │   └── notice.ts     # "N skills have updates" notice shown by add
+│   ├── find.ts, init.ts, install.ts, list.ts, remove.ts, sync.ts, use.ts
+│   └── notion-test.ts    # Notion packs and pages as a source (via `ntn`)
+├── agents/
+│   ├── definitions.ts # Agent definitions and installed-agent detection
+│   ├── detect.ts      # Detect the AI agent the CLI is running inside
+│   └── installer.ts   # Skill installation (symlink/copy) + listInstalledSkills
+├── skills/
+│   ├── discovery.ts   # Skill discovery and SKILL.md parsing
+│   ├── frontmatter.ts, hash.ts, sanitize.ts
+│   ├── plugin-manifest.ts # Plugin manifest discovery support
+│   └── package-field.ts   # The `skills` field of package.json
+├── sources/
+│   ├── parser.ts      # Parse git URLs, GitHub shorthand, local paths
+│   ├── git.ts, github-host.ts # Git clone operations
+│   ├── blob.ts        # skills.sh blob fast path
+│   ├── download.ts, archive.ts # Direct SKILL.md and archive downloads
+│   ├── skills-sh.ts   # skills.sh.json paths and pack tree hash
+│   └── wellknown.ts   # Well-known endpoint provider
+├── lock/
+│   ├── file.ts        # Shared lock file I/O: validated read, sorted atomic write, cross-process mutex
+│   ├── global.ts      # Global lock file (~/.agents/.skill-lock.json)
+│   └── local.ts       # Local lock file (skills-lock.json, checked in)
+├── ui/
+│   ├── color.ts, format.ts, prompts.ts
+│   └── search-multiselect.ts # Interactive searchable multiselect
+└── utils/
+    ├── ci.ts, constants.ts
+    ├── concurrency.ts # Bounded parallel map for source clones/downloads (SKILLS_CLONE_CONCURRENCY)
+    ├── telemetry.ts   # Anonymous usage tracking
+    └── test-utils.ts  # Test utilities
+
+The fullscreen manager lives in `src/ui/manager/`. Unit tests sit next to their module as `*.test.ts`.
 
 tests/
 ├── cross-platform-paths.test.ts # Path normalization across platforms
@@ -108,27 +123,27 @@ __snapshots__/tsnapi/          # Public API snapshot, checked by every build
 ### How `skills check` and `skills update` Work
 
 1. Read `~/.agents/.skill-lock.json` for installed skills
-2. Filter to GitHub-backed skills that have both `skillFolderHash` and `skillPath`
+2. Filter to Git-backed skills that have `skillPath`. A missing `skillFolderHash` marks an entry migrated from an older lock; it is checked and the hash is filled in on the first update.
 3. For each skill, call `fetchSkillFolderHash(source, skillPath, token)`. Tree requests start anonymously, then use an explicit `GITHUB_TOKEN`/`GH_TOKEN`, then `gh api` without exporting the GitHub CLI credential.
 4. `fetchSkillFolderHash` calls the GitHub Trees API (`/git/trees/<branch>?recursive=1` for `main`, then `master` fallback); update checks fall back to an authenticated Git clone when API access is unavailable.
 5. Compare latest folder tree SHA with lock file `skillFolderHash`; mismatch means update available
-6. `skills update` reinstalls changed skills in-process: project skills straight from the clone made in step 4, global skills by fetching each changed skill (in parallel, via `fetchSources` in `src/add.ts`) and writing it with `installFetched`. Placement mirrors `add -y` (`nonInteractiveTargetAgents`, `defaultInstallMode`) and lock entries are refreshed in place.
+6. `skills update` reinstalls changed skills in-process: project skills straight from the clone made in step 4, global skills by fetching each changed skill (in parallel, via `fetchSources` in `src/commands/add/pipeline.ts`) and writing it with `installFetched`. Placement mirrors `add -y` (`nonInteractiveTargetAgents`, `defaultInstallMode`) and lock entries are refreshed in place.
 7. Direct downloads (raw `SKILL.md`, archives, Notion) are locked as `sourceType: 'download'` with a `sourceUrl` that fetches them again (`notion://packs/<id>` for Notion packs). Update downloads each URL again and compares the content hash. URLs with a query string or user info are never locked, because they may carry credentials.
 
 ### Lock File Compatibility
 
 The lock file format is v3. Key field: `skillFolderHash` (GitHub tree SHA for the skill folder).
 
-If reading an older lock file version, it's wiped. Users must reinstall skills to populate the new format.
+v1 and v2 locks are migrated on read. Entries keep their source, path, and timestamps, and gain an empty `skillFolderHash`. The first `update` fills in the hash for Git-backed entries; entries without a `skillPath` are reported as not checkable instead of being dropped.
 
 ## Key Integration Points
 
-| Feature                    | Implementation                                                       |
-| -------------------------- | -------------------------------------------------------------------- |
-| `skills add`               | `src/add.ts` - full implementation                                   |
-| `skills sync`              | `src/sync.ts` - crawl node_modules                                   |
-| `skills check`             | `src/cli.ts` + `fetchSkillFolderHash` in `src/skill-lock.ts`         |
-| `skills update`            | `src/update.ts` hash compare + in-process reinstall via `src/add.ts` |
+| Feature         | Implementation                                                     |
+| --------------- | ------------------------------------------------------------------ |
+| `skills add`    | `src/commands/add/` - full implementation                          |
+| `skills sync`   | `src/commands/sync.ts` - crawl node_modules                        |
+| `skills check`  | `src/cli.ts` + `fetchSkillFolderHash` in `src/lock/global.ts`      |
+| `skills update` | `src/commands/update/` hash compare + reinstall via `add/pipeline` |
 
 ## Public API
 
@@ -145,7 +160,7 @@ Keep the API small and stable (full rules in [docs/api.md](docs/api.md#stability
   objects, never bare arrays.
 - API calls never prompt, print, spin, or exit. Whole-call failures throw a `diagnostics.SKILLS_*`
   diagnostic (the same catalog as the CLI, exported publicly); per-skill/agent failures go in
-  `result.failed` with its code. Warnings go through `warn()` in `src/warnings.ts`, which prints
+  `result.failed` with its code. Warnings go through `warn()` in `src/diagnostics.ts`, which prints
   in the CLI and reaches `onWarning` in API calls. The catalog is public API: changing a code's
   name or parameters shows up in the tsnapi snapshot.
 - `SkillsConfig` stays JSON-serializable (it is the future `skills.config` file shape); runtime
@@ -155,7 +170,7 @@ Keep the API small and stable (full rules in [docs/api.md](docs/api.md#stability
 
 ## Error Handling
 
-All user-facing errors and warnings come from the `nostics` catalog in `src/diagnostics.ts`. Throw `diagnostics.SKILLS_X({...})` instead of `new Error(...)`, check codes with `isDiagnostic(error, 'SKILLS_X')`, and print caught errors with `formatError(error)`. Codes are permanent: never rename or reuse one.
+All user-facing errors and warnings come from the `nostics` catalog in `src/diagnostics.ts`. Throw `diagnostics.SKILLS_X({...})` instead of `new Error(...)`, check one code with `diagnostics.SKILLS_X.is(error)`, and print caught errors with `formatError(error)`. When callers match a whole group of codes (e.g. git clone failures), give the group its own `defineDiagnostics()` catalog and check it with `catalog.is(error)`; add it to the merged `diagnostics` export. Never compare `error.code` by hand. Use `InferDiagnosticCodes`, not `keyof typeof diagnostics`, for the code union. Codes are permanent: never rename or reuse one.
 
 ## Factory collaboration
 
@@ -222,27 +237,26 @@ pnpm format:check
 
 CI will fail if code is not properly formatted.
 
+## Commits and Pull Requests
+
+- **Verified GPG signatures required**: This repository requires verified GPG-signed commits for all commits and pull requests. Unsigned PRs cannot be merged.
+- **Verify signing before sending a PR**: Help users verify that GPG signing is configured and their commits are signed before opening a PR (for example, checking `git config --get commit.gpgsign`, `git config --get user.signingkey`, and `git log --show-signature`). If GPG signing is not set up or commits are unsigned, warn the user to set up verified GPG signing before sending a PR.
+- **Conventional Commits**: Use [Conventional Commits](https://www.conventionalcommits.org/) for commit messages and PR titles (for example, `feat(scope): ...`, `fix(scope): ...`, `refactor(scope): ...`, `docs: ...`, `test: ...`, `chore: ...`).
+- **Atomic commits**: Use atomic commits where each commit represents a single, self-contained logical change.
+- **Minimal, atomic PRs**: Keep each PR focused on atomic features or fixes with the minimal changes possible, avoiding unrelated changes.
+- **Verify and self-review before sending a PR**: Run the relevant checks (build, type-check, formatting, and tests) and self-review the diff before opening a PR.
+
 ## Publishing
 
-Releases come from `dev`. Keep `main` identical to upstream.
-
-```bash
-# Describe a change to the published package
-pnpm changeset
-
-# Preview pending version changes
-pnpm changeset status
-
-# Validate the package before releasing
-pnpm release:check
-```
-
-GitHub Actions creates a version PR from pending changesets. Merging that PR
-publishes `@gblab/skm` through npm trusted publishing and creates a GitHub release.
-See [docs/releasing.md](docs/releasing.md) for initial setup and local release steps.
+Add a Changeset for user-facing changes. Releases come from `dev`. Keep `main` as the upstream mirror.
+Read [the release guide](docs/releasing.md) when preparing a release or changing the publish workflow.
 
 ## Adding a New Agent
 
-1. Add the agent definition to `src/agents.ts`
+Before adding a new agent, consider recommending that the upstream agent support the universal `.agents/skills` directory (`~/.agents/skills` globally), which works naturally with the `skills` CLI without requiring a dedicated agent entry.
+
+If a dedicated agent entry is still needed:
+
+1. Add the agent definition to `src/agents/definitions.ts`
 2. Run `pnpm run -C scripts validate-agents.ts` to validate
 3. Run `pnpm run -C scripts sync-agents.ts` to update README.md, generated docs, and package keywords

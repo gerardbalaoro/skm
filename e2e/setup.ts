@@ -11,9 +11,9 @@ declare module 'vitest' {
     e2eRoot: string;
     /** Absolute path to the installed package's bin script (run with `node`). */
     skillsBin: string;
-    /** Directory the package was installed into (`<dir>/node_modules/@gblab/skm`). */
+    /** npm installation prefix. */
     installDir: string;
-    /** Actual package name installed from the tarball or registry spec. */
+    /** Name of the installed package, including its scope if present. */
     packageName: string;
     /** The packed tarball, or null when SKILLS_E2E_PACKAGE points at a registry spec. */
     tarball: string | null;
@@ -63,7 +63,9 @@ export default async function setup(project: TestProject) {
     cleanEnv({ HOME: npmHome, USERPROFILE: npmHome, npm_config_cache: npmCache })
   );
 
-  const manifest = JSON.parse(await readFile(join(installDir, 'package.json'), 'utf8'));
+  const manifest = JSON.parse(await readFile(join(installDir, 'package.json'), 'utf8')) as {
+    dependencies?: Record<string, string>;
+  };
   const [packageName] = Object.keys(manifest.dependencies ?? {});
   if (!packageName) throw new Error('Installed package name is missing');
   const pkgDir = join(installDir, 'node_modules', packageName);

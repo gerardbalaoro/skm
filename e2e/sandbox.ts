@@ -102,8 +102,7 @@ export class Sandbox {
 
   /**
    * Run `body` as an async ES module function against the installed package's
-   * library entry (`import * as api from '@gblab/skm'`, resolved through its exports
-   * map). Runs in a child process because agent paths are computed from HOME at
+   * library entry, resolved through its exports map. Runs in a child process because agent paths are computed from HOME at
    * import time. `body` sees `api`, `project`, `home`, and `codeOf(promise)`
    * (the diagnostic code a promise rejects with, or null), and returns a
    * JSON-serializable value.
@@ -122,8 +121,8 @@ export class Sandbox {
         'const [project, home, out] = process.argv.slice(2);',
         'async function codeOf(promise) {',
         '  try { await promise; return null; } catch (error) {',
-        // instanceof check through the package's own isDiagnostic, not just a `code` field.
-        '    return api.isDiagnostic(error, error?.code) ? error.code : `not a diagnostic: ${error}`;',
+        // Checked through the package's own catalog, not just a `code` field.
+        '    return api.diagnostics.is(error) ? error.code : `not a diagnostic: ${error}`;',
         '  }',
         '}',
         `const value = await (async () => {\n${body}\n})();`,

@@ -1,10 +1,9 @@
 import { lstat, readdir } from 'fs/promises';
 import { join, posix } from 'path';
+import { defaultInstallMode, nonInteractiveTargetAgents } from '../commands/add/targets.ts';
 import {
-  defaultInstallMode,
   collectInstalled,
   installToTargets,
-  nonInteractiveTargetAgents,
   recordGlobalLock,
   recordGlobalWellKnownLock,
   recordProjectLock,
@@ -15,19 +14,19 @@ import {
   type TargetInstallResult,
   renameSkill,
   validateRename,
-} from '../add.ts';
-import { agents as agentConfigs } from '../agents.ts';
+} from '../commands/add/pipeline.ts';
+import { agents as agentConfigs } from '../agents/definitions.ts';
 import type { Diagnostic } from 'nostics';
-import { diagnostics, type DiagnosticCode } from '../diagnostics.ts';
-import { readLocalLock } from '../local-lock.ts';
-import { filterSkills, getSkillDisplayName } from '../skills.ts';
-import { sanitizeName } from '../installer.ts';
-import { flushTelemetry, setVersion } from '../telemetry.ts';
+import { diagnostics, type DiagnosticCode, withWarnings } from '../diagnostics.ts';
+import { readLocalLock } from '../lock/local.ts';
+import { filterSkills, getSkillDisplayName } from '../skills/discovery.ts';
+import { sanitizeName } from '../agents/installer.ts';
+import { flushTelemetry, setVersion } from '../utils/telemetry.ts';
+import { addPathsToGitignore, collectInstalledPathsForGitignore } from '../utils/gitignore.ts';
 import type { AgentType, Skill } from '../types.ts';
 import { version } from './version.ts';
 import { assertKnownAgents, isAgentAllowed, resolveConfig, type ResolvedConfig } from './config.ts';
 import { getFetchedSource, openSource } from './resolve.ts';
-import { withWarnings } from '../warnings.ts';
 import type {
   InstalledSkillTarget,
   InstallFailure,
@@ -75,8 +74,9 @@ async function install(
   const handle = owned ? await openSource(source, config, requested ?? [], options) : source;
   try {
     const fetched = getFetchedSource(handle);
-    const skills = applyRenames(selectSkills(fetched, requested), options.rename);
-    if (config.duplicates === 'error') rejectDuplicates(handle, skills);
+    const selected = selectSkills(fetched, requested);
+    const skills = applyRenames(selected, options.rename);
+    if (config.duplicates === 'error') rejectDuplicates(handle, selected);
     if (config.symlinks === 'reject') await rejectSymlinks(fetched, skills);
     const { targets, failures } = await resolveTargets(options.agents, config, skills);
     options.signal?.throwIfAborted();
@@ -90,7 +90,10 @@ async function install(
       targets: targets.map((agent) => ({ agent })),
       mode:
         config.mode === 'auto'
-          ? defaultInstallMode(targets.map((agent) => ({ agent })))
+          ? defaultInstallMode(
+              targets.map((agent) => ({ agent })),
+              config.scope === 'global'
+            )
           : config.mode,
       createMissingAgentRoot: (agent) => explicit.has(agent),
     };
@@ -107,6 +110,22 @@ async function install(
     const installed = await collectInstalled(skills, results);
     if (config.lockfile && installed.length > 0) {
       await recordLock(fetched, installed, config, config.mode === 'copy');
+    }
+    if (config.scope === 'project' && config.gitignore === 'always' && installed.length > 0) {
+      const writtenPaths = results
+        .filter((r) => r.success)
+        .flatMap((r) =>
+          r.skipped ? (r.canonicalPath ? [r.canonicalPath] : []) : [r.canonicalPath, r.path]
+        )
+        .filter((p): p is string => Boolean(p));
+      try {
+        const paths = await collectInstalledPathsForGitignore(config.cwd, writtenPaths);
+        if (paths.length > 0) {
+          await addPathsToGitignore({ cwd: config.cwd, paths });
+        }
+      } catch {
+        // Best-effort: .gitignore is advisory and must not leak untyped errors from the API.
+      }
     }
     if (config.telemetry && installed.length > 0) {
       setVersion(version);
@@ -240,12 +259,15 @@ async function resolveTargets(
   skills: Skill[]
 ): Promise<{ targets: AgentType[]; failures: InstallFailure[] }> {
   const named = (requested ?? config.agents.default) as readonly AgentType[] | undefined;
-  const candidates = named ? [...new Set(named)] : await nonInteractiveTargetAgents(config.cwd);
   const global = config.scope === 'global';
+  // Eve has no global skills directory, so a global install never prefers it.
+  const candidates = named
+    ? [...new Set(named)]
+    : await nonInteractiveTargetAgents(config.cwd, { preferEve: !global });
 
   const targets: AgentType[] = [];
   const failures: InstallFailure[] = [];
-  const fail = (agent: AgentType, diagnostic: Diagnostic<unknown>) => {
+  const fail = (agent: AgentType, diagnostic: Diagnostic<unknown, DiagnosticCode>) => {
     if (!named) return;
     for (const skill of skills) {
       failures.push(failure(getSkillDisplayName(skill), agent, diagnostic));
@@ -271,11 +293,15 @@ async function resolveTargets(
   return { targets, failures };
 }
 
-function failure(skill: string, agent: string, diagnostic: Diagnostic<unknown>): InstallFailure {
+function failure(
+  skill: string,
+  agent: string,
+  diagnostic: Diagnostic<unknown, DiagnosticCode>
+): InstallFailure {
   return Object.freeze({
     skill,
     agent,
-    code: diagnostic.code as DiagnosticCode,
+    code: diagnostic.code,
     message: diagnostic.message,
   });
 }

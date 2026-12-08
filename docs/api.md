@@ -36,10 +36,12 @@ The package is ESM only and requires Node.js 22.20 or later.
 | ------------------------------- | -------------------------------------------------------------------------------- |
 | `getSupportedAgents()`          | Every supported agent (including `universal`): id, name, skills directories.     |
 | `detectAgents(options?)`        | Agents installed on this machine or in `cwd`, limited by `config.agents`.        |
+| `loadConfig(options?)`          | Explicitly load local/global YAML config files and curated env overrides.        |
 | `resolveSource(source, opts?)`  | Fetch a source and list its skills without installing. Returns a `SkillSource`.  |
 | `installSkills(source, opts?)`  | Install skills from a source string or a `SkillSource`.                          |
-| `listSkills(options?)`          | Skills installed in the project, globally, or both, with their lock-file source. |
+| `listSkills(options?)`          | Project and global skills with `status`, `targets`, `lock` and `metadata`.       |
 | `removeSkills(names, options?)` | Remove skills by name (or lock source; `*` for all lock-tracked skills).         |
+| `searchSkills(query, options?)` | Search skills.sh like `skills find`. Hits have `source`, `match` and `installs`. |
 | `version`                       | The installed package version.                                                   |
 
 Sources take the same forms as `skills add`: GitHub shorthand (`owner/repo`,
@@ -119,7 +121,9 @@ and `-`), or when two skills would end up with the same name
   different directories, and copied otherwise.
 - **Lock files.** Installs and removals update `skills-lock.json` (project) or
   the global lock unless `lockfile: false`, so `skills update` and
-  `skills install` keep working.
+  `skills install` keep working. `listSkills()` returns both
+  absolute paths as `lockFiles.project` and `lockFiles.global`, even if a file
+  does not exist or its scope is excluded from the listing.
 - **Strict installs.** `duplicates: 'error'` refuses selected skills whose
   name several folders declare, and `symlinks: 'reject'` refuses selected
   skills that contain symlinks. Both throw before anything is written. A
@@ -137,12 +141,14 @@ Options passed to a call take precedence over `config`, which takes
 precedence over the defaults.
 
 ```ts
-import type { SkillsConfig } from '@gblab/skm';
+import { installSkills, loadConfig, type SkillsConfig } from '@gblab/skm';
 
 const config: SkillsConfig = {
   scope: 'project', // 'project' | 'global'
   mode: 'auto', // 'auto' | 'symlink' | 'copy'
   lockfile: true,
+  gitignore: 'auto', // 'auto' | 'always' | false (true aliases 'auto')
+  audit: { enabled: true, exclude: ['acme-org/internal-skills'] }, // or boolean
   fullDepth: false,
   includeInternal: false,
   duplicates: 'first', // 'first' | 'error'
@@ -155,7 +161,9 @@ const config: SkillsConfig = {
   },
 };
 
-await installSkills('vercel-labs/agent-skills', { cwd, config, mode: 'copy' });
+// Operational APIs never read config files implicitly. Opt in with loadConfig():
+const loaded = await loadConfig({ cwd, onWarning: (w) => console.warn(w.message) });
+await installSkills('vercel-labs/agent-skills', { cwd, config: { ...loaded.config, ...config }, mode: 'copy' });
 ```
 
 `config.agents` limits targets; a call can narrow it but never widen it.
@@ -166,9 +174,11 @@ allowed agents, and `removeSkills` only touches allowed agents (naming a
 disallowed one throws `AGENT_NOT_ALLOWED`). `listSkills` reports everything on
 disk.
 
-`SkillsConfig` is JSON-serializable on purpose: it is the shape a future
-`skills.config.json` / `skills.config.ts` file will have. The library will
-never read such files implicitly; callers will load and pass them.
+`SkillsConfig` matches the YAML schema of `./skills.config.yaml` and
+`~/.config/skills/config.yaml`. Operational library functions (`installSkills`,
+`detectAgents`, `resolveSource`, `listSkills`, `removeSkills`, `searchSkills`)
+never read config files implicitly; call `loadConfig()` explicitly and compose
+the returned `config` as needed.
 
 ## Telemetry
 
@@ -182,21 +192,28 @@ off. See [what is collected](troubleshooting.md#telemetry).
 Errors and warnings are [nostics](https://github.com/antfu/nostics)
 diagnostics from the same catalog the CLI uses, exported as `diagnostics`.
 Each has a permanent `code` (`SKILLS_*`), a `message`, and often a `fix`.
-Check them with `isDiagnostic`:
+Check one code with `diagnostics.SKILLS_X.is(error)`, or any code of the
+catalog with `diagnostics.is(error)`:
 
 ```ts
-import { installSkills, isDiagnostic } from '@gblab/skm';
+import { diagnostics, installSkills } from '@gblab/skm';
 
 try {
   await installSkills(source, options);
 } catch (error) {
-  if (isDiagnostic(error, 'SKILLS_GIT_CLONE_TIMEOUT')) return retry();
-  if (isDiagnostic(error, 'SKILLS_GIT_AUTH_FAILED', 'SKILLS_GIT_SAML_SSO_BLOCKED')) {
+  if (diagnostics.SKILLS_GIT_CLONE_TIMEOUT.is(error)) return retry();
+  if (
+    diagnostics.SKILLS_GIT_AUTH_FAILED.is(error) ||
+    diagnostics.SKILLS_GIT_SAML_SSO_BLOCKED.is(error)
+  ) {
     return askForCredentials();
   }
+  if (diagnostics.is(error)) console.error(error.code, error.message);
   throw error;
 }
 ```
+
+`isDiagnostic(error, ...codes)` still works but is deprecated.
 
 Per-skill failures in `result.failed` carry the same `code` and `message`.
 Fetch failures are the original diagnostic from git, the download, or the
@@ -215,6 +232,7 @@ Codes most API callers handle:
 | `SKILLS_GIT_AUTH_FAILED`, `SKILLS_GIT_SAML_SSO_BLOCKED` | Access was denied, or the repository does not exist.                 |
 | `SKILLS_GIT_CLONE_FAILED`                               | Cloning failed otherwise (including a missing ref).                  |
 | `SKILLS_SOURCE_FETCH_FAILED`                            | Fetching failed with an error that has no specific code.             |
+| `SKILLS_SEARCH_FAILED`                                  | `searchSkills` could not reach skills.sh or got an error response.   |
 | `SKILLS_SOURCE_DISPOSED`                                | A `SkillSource` was used after `dispose()`.                          |
 | `SKILLS_NO_VALID_SKILLS`                                | The source contains no skills.                                       |
 | `SKILLS_NO_MATCHING_SKILLS`                             | A requested skill name is not in the source.                         |
@@ -227,6 +245,7 @@ Codes most API callers handle:
 | `SKILLS_REMOVE_GLOBALLY_TRACKED`                        | A project remove would delete a skill tracked by the global lock.    |
 | `SKILLS_REMOVE_UNTRACKED_SKIPPED`                       | Warning: `*` skipped skill folders the lock does not track.          |
 | `SKILLS_INVALID_LOCAL_LOCK`                             | `skills-lock.json` is unreadable; nothing was written.               |
+| `SKILLS_INVALID_GLOBAL_LOCK`                            | The global `.skill-lock.json` is unreadable; nothing was written.    |
 | `SKILLS_LOCK_WRITE_FAILED`                              | Skills were installed but the lock file could not be updated.        |
 | `SKILLS_INSTALL_FAILED`, `SKILLS_REMOVE_FAILED`         | Writing or removing one skill failed.                                |
 

@@ -1,6 +1,6 @@
-import { agents as agentConfigs } from '../agents.ts';
-import { diagnostics, type DiagnosticCode } from '../diagnostics.ts';
-import { readLocalLock } from '../local-lock.ts';
+import { agents as agentConfigs } from '../agents/definitions.ts';
+import { diagnostics, warn, withWarnings } from '../diagnostics.ts';
+import { readLocalLock } from '../lock/local.ts';
 import {
   findGloballyTrackedSkills,
   findUntrackedSkills,
@@ -8,13 +8,12 @@ import {
   resolveSkillsToRemove,
   scanInstalledSkillNames,
   trackRemovals,
-} from '../remove.ts';
-import { readSkillLock } from '../skill-lock.ts';
-import { flushTelemetry, setVersion } from '../telemetry.ts';
+} from '../commands/remove.ts';
+import { readSkillLock } from '../lock/global.ts';
+import { flushTelemetry, setVersion } from '../utils/telemetry.ts';
 import type { AgentType } from '../types.ts';
 import { version } from './version.ts';
 import { assertKnownAgents, isAgentAllowed, resolveConfig } from './config.ts';
-import { warn, withWarnings } from '../warnings.ts';
 import type { RemoveFailure, RemoveOptions, RemoveResult } from './types.ts';
 
 /**
@@ -76,7 +75,7 @@ async function remove(names: readonly string[], options: RemoveOptions): Promise
     const tracked = new Set(await findGloballyTrackedSkills(selected, cwd));
     for (const skill of tracked) {
       const diagnostic = diagnostics.SKILLS_REMOVE_GLOBALLY_TRACKED({ skills: [skill] });
-      failed.push({ skill, code: diagnostic.code as DiagnosticCode, message: diagnostic.message });
+      failed.push({ skill, code: diagnostic.code, message: diagnostic.message });
     }
     selected = selected.filter((skill) => !tracked.has(skill));
   }
@@ -96,7 +95,7 @@ async function remove(names: readonly string[], options: RemoveOptions): Promise
       });
       failed.push({
         skill: r.skill,
-        code: diagnostic.code as DiagnosticCode,
+        code: diagnostic.code,
         message: diagnostic.message,
       });
     }
@@ -104,7 +103,7 @@ async function remove(names: readonly string[], options: RemoveOptions): Promise
 
   if (config.telemetry) {
     setVersion(version);
-    trackRemovals(results, targetAgents, global);
+    await trackRemovals(results, targetAgents, global);
     await flushTelemetry(3000);
   }
 

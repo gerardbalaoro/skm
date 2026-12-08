@@ -1,0 +1,4 @@
+minimumReleaseAgeExclude:
+  - nostics@1.4.0
+  - tar@8.1.5
+  - tui@0.4.0

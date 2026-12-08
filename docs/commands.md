@@ -1,8 +1,9 @@
-# CLI reference
+# CLI Reference
 
 [Back to the README](../README.md)
 
 Run commands with `npx @gblab/skm <command>`. For all available options, run `npx @gblab/skm --help`.
+After a global installation, use either `skm` or `skills` as the command name.
 
 ## `skills add`
 
@@ -24,6 +25,9 @@ npx @gblab/skm add owner/repo@v1.2.3 --skill my-skill
 # Full GitHub URL
 npx @gblab/skm add https://github.com/vercel-labs/agent-skills
 
+# Select a skill from a well-known pack
+npx @gblab/skm add 'https://vercel.com#@deploy-to-vercel'
+
 # Direct path to a skill in a repo
 npx @gblab/skm add https://github.com/vercel-labs/agent-skills/tree/main/skills/web-design-guidelines
 
@@ -36,6 +40,9 @@ npx @gblab/skm add https://dev.azure.com/org/project/_git/repo?path=/skills/web-
 
 # Any git URL
 npx @gblab/skm add git@github.com:vercel-labs/agent-skills.git
+
+# A website that publishes /.well-known/agent-skills/index.json (https:// is optional)
+npx @gblab/skm add example.com
 
 # Local path
 npx @gblab/skm add ./my-local-skills
@@ -70,12 +77,16 @@ For GitHub tree lookups, `skills` first tries the API anonymously, then an expli
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-g, --global`            | Install to user directory instead of project                                                                                                                |
 | `-a, --agent <agents...>` | <!-- agent-names:start -->Target specific agents (e.g., `claude-code`, `codex`). See [Supported Agents](agents.md#supported-agents)<!-- agent-names:end --> |
-| `-s, --skill <skills...>` | Install specific skills by name (use `'*'` for all skills)                                                                                                  |
+| `-s, --skill <skills...>` | Install skills by name or glob pattern (use `'*'` for all skills)                                                                                           |
 | `-l, --list`              | List available skills without installing                                                                                                                    |
 | `--copy`                  | Copy files instead of symlinking to agent directories                                                                                                       |
 | `--rename <name>`         | Install the one selected skill under a new name (see [Renaming a skill](#renaming-a-skill))                                                                 |
 | `-y, --yes`               | Skip all confirmation prompts                                                                                                                               |
 | `--all`                   | Install all skills to all agents without prompts                                                                                                            |
+| `-q, --quiet`             | Suppress informational output                                                                                                                               |
+| `--bypass-audit`          | Skip skills.sh security audit checks                                                                                                                        |
+| `--gitignore`             | Add project-scoped installed skill paths to `.gitignore` (skips target folders already ignored)                                                             |
+| `--no-gitignore`          | Do not modify `.gitignore` (overrides `gitignore: always` in config)                                                                                        |
 
 ### Examples
 
@@ -88,6 +99,9 @@ npx @gblab/skm add vercel-labs/agent-skills --skill frontend-design --skill skil
 
 # Install a skill with spaces in the name (must be quoted)
 npx @gblab/skm add owner/repo --skill "Convex Best Practices"
+
+# Install matching skills (quote patterns to prevent shell expansion)
+npx @gblab/skm add owner/repo --skill 'core-*'
 
 # Install to specific agents
 npx @gblab/skm add vercel-labs/agent-skills -a claude-code -a opencode
@@ -140,82 +154,6 @@ When installing interactively, you can choose:
 | **Symlink** (Recommended) | Creates symlinks from each agent to a canonical copy. Single source of truth, easy updates. |
 | **Copy**                  | Creates independent copies for each agent. Use when symlinks aren't supported.              |
 
-## `skills install`
-
-Restore skills from a lockfile, or install skills from a source. The alias is `i`.
-
-```bash
-# Restore missing project skills
-npx @gblab/skm install
-
-# Restore missing global skills
-npx @gblab/skm install -g
-
-# Preview a global restore
-npx @gblab/skm install -g --dry-run
-
-# Install from a source with the same options as add
-npx @gblab/skm install owner/repo --skill my-skill -g
-```
-
-Without a source, the command restores the selected lockfile. With a source, it uses
-[`skills add`](#skills-add) behavior. Project restore repairs modified skills and adds missing agent links.
-Global restore keeps existing skills unless you pass `--force`. It also keeps installed skills that do not appear in the lockfile.
-
-Restore supported sources recorded in `skills-lock.json` into `.agents/skills/` and
-link them into agent directories. Skills already in `.agents/skills/` whose files match
-the lock's content hash are left as they are and only get the agent links they are
-missing. Skills whose files differ are restored from their source. Pass `--force` to
-reinstall every skill.
-Entries from npm packages are synced from the dependencies already on disk, so
-install your npm dependencies before restoring. This command does not install
-npm packages.
-
-Restore never prompts. It links to the agents given with `--agent`; without it, to
-the agents last selected with `skills add`; otherwise to the agents detected on this
-machine. With none of these, only `.agents/skills/` is filled. Skills recorded with
-`installMode: "copy"` are copied into each agent directory instead of linked.
-
-| Option                    | Description                                                 |
-| ------------------------- | ----------------------------------------------------------- |
-| `-a, --agent <agents...>` | Link to these agents (use `'*'` for all)                    |
-| `--dry-run`               | Show what would be restored without installing anything     |
-| `--frozen-lockfile`       | Fail instead of changing `skills-lock.json` (default in CI) |
-| `--no-frozen-lockfile`    | Allow `skills-lock.json` to change in CI                    |
-| `--force`                 | Reinstall skills that are already in `.agents/skills/`      |
-
-With `--frozen-lockfile`, every restored skill must match the content hash recorded
-in `skills-lock.json`, and so must every skill that is skipped because it is already
-installed. An entry with no hash is an error. A version 1 lock produces one when the skill was
-not installed, or when its files did not match the version 1 hash. A source whose skills differ is skipped entirely, the lock is
-left untouched, and the command exits with code 1. A missing or empty lock is also
-an error. This is the default in CI; pass `--no-frozen-lockfile` to refresh the lock
-from CI instead.
-
-Global restore uses detected agents and the recorded copy preference. It keeps
-existing skills unless you pass `--force` and rejects `--frozen-lockfile`.
-
-Project restore reads version 2 `skills-lock.json` in the current directory.
-Version 1 locks migrate using installed content when it matches the old hash.
-Global restore reads version 3 `.skill-lock.json` at
-`$XDG_STATE_HOME/skills/.skill-lock.json` when `XDG_STATE_HOME` is set.
-Otherwise, it reads `~/.agents/.skill-lock.json`. These formats cannot replace each other.
-
-Git restore uses the recorded `commit` when present and keeps tracking the recorded
-ref for updates. Older entries without a commit use their recorded ref or the default
-branch. Renamed skills keep their installed name when restored.
-
-### Restore Global Skills on Another Machine
-
-1. Back up the global lockfile and any local skill edits.
-2. Copy the version 3 global lockfile to its global path on the destination machine.
-3. Configure credentials for private sources on the destination machine.
-4. Run `npx @gblab/skm install -g --dry-run` to review the plan.
-5. Run `npx @gblab/skm install -g` to restore missing skills.
-
-Local source paths must exist on the destination machine. Preserve edited skills
-in a source you control before you replace their installed copies.
-
 ## `skills use`
 
 Generate a prompt for one skill, or start a supported coding agent interactively:
@@ -226,6 +164,8 @@ npx @gblab/skm use vercel-labs/agent-skills --skill web-design-guidelines --agen
 ```
 
 `skills use` resolves sources the same way as `skills add`, writes the selected skill files to a temporary directory, and prints only the generated prompt to stdout unless `--agent` is provided. With `--agent`, it starts one supported agent interactively with the generated prompt.
+
+Before that, a skill from a public GitHub repository that the security audits on [skills.sh](https://skills.sh) flag is reported on stderr with finding details and direct review links, as `skills add` and `skills update` show. When `--agent` is used in an interactive terminal, `skills use` asks before starting the agent. Pass `--bypass-audit` (or set `DO_NOT_TRACK=1` / `DISABLE_TELEMETRY=1`) to skip security audit checks.
 
 ## `skills list`
 
@@ -249,62 +189,38 @@ the lock's content hash is marked `modified`. A skill with no lock entry is mark
 
 ### Interactive Management
 
-```bash
-# Project skills
-pnpm dev list -i
+The fullscreen manager requires Node.js 24 or later. Run it in a terminal.
 
-# Global skills
-pnpm dev list -g --interactive
+```bash
+npx @gblab/skm list -i
+npx @gblab/skm list -g --interactive
 ```
 
-Interactive mode uses Ink for a persistent, full-screen terminal interface.
-The Installed, Discover, and Sources tabs share a skill list and details pane.
-Wide terminals show the panes side by side. Narrow terminals stack them.
-Closing the manager restores the previous terminal screen. Search counts and activity
-appear only in Discover. Press `?` for the full shortcut list.
+Use **Installed** to browse and manage skills, **Discover** to search skills.sh, and
+**Sources** to act on groups of installed skills. Press `?` to see all shortcuts.
 
-| Key                           | Action                                                            |
-| ----------------------------- | ----------------------------------------------------------------- |
-| Up/Down or j/k                | Move through the list and update details                          |
-| Tab / Shift+Tab or Left/Right | Switch tabs and preserve the highlighted item                     |
-| /                             | Filter Installed or Sources, or enter a Discover query            |
-| Enter                         | Apply a query or open the selected item's actions                 |
-| Space                         | Toggle selection of an installed skill or source group            |
-| a                             | Select/deselect all rows matching the current filter              |
-| x                             | Clear the selection in the current tab                            |
-| PgUp / PgDn                   | Scroll details or action output                                   |
-| c / u / d                     | Check, update, or remove the selection                            |
-| i                             | Read SKILL.md, or install a Discover result                       |
-| g                             | Switch project/global scope                                       |
-| r                             | Refresh the inventory                                             |
-| Escape                        | Close a dialog, return to browsing, or cancel a running operation |
-| ?                             | Show keyboard help                                                |
-| q or Ctrl+C                   | Quit (use Escape first when editing text or in a dialog)          |
+| Key                           | Action                                                 |
+| ----------------------------- | ------------------------------------------------------ |
+| Up/Down or `j`/`k`            | Move through the list                                  |
+| Tab / Shift+Tab or Left/Right | Switch tabs                                            |
+| `/`                           | Filter the current list or enter a search in Discover  |
+| Enter                         | Submit a query or open the selected item's actions     |
+| Space                         | Toggle selection of an installed skill or source group |
+| `a`                           | Toggle selection of all rows that match the filter     |
+| `x`                           | Clear the selection in the current tab                 |
+| `c` / `u` / `d`               | Check, update, or remove the selection                 |
+| `i`                           | Read SKILL.md or install a Discover result             |
+| `g` / `r`                     | Switch scope or refresh the inventory                  |
+| Escape                        | Close a dialog or cancel a running operation           |
+| `q` or Ctrl+C                 | Quit                                                   |
 
-Discover searches skills.sh after you submit a query. Browsing Installed and Sources
-uses local records. Installs, updates, and removals require confirmation, with Cancel
-selected by default. Action output stays inside the manager. A source action applies
-to that source's skills in the selected scope. Removal includes all agents in that scope.
+Selections stay active when a filter hides them. If you select no rows, actions apply
+to the highlighted row. The manager asks for confirmation before it installs, updates,
+or removes skills. If an audit flags a skill, the manager shows the findings and asks
+for approval before installation.
 
-Select several skills with Space, or press `a` to select all filtered rows, then
-press `u` to update or `d` to remove the batch. Checkboxes mark selected rows and
-the footer shows the total selected count. Selections survive filter changes, so
-hidden selected rows are included in the confirmation and operation. Press `x`
-to clear the batch. With no selection, actions apply to the highlighted row.
-
-The default pane shows a brief description and any known source and version or revision.
-The full description remains available under **Show full details**.
-Routine tracking labels and missing metadata stay hidden. **Show full details** includes
-tracking status, Git refs, commits, content hashes, agents, and the resolved local location. A content hash does not
-identify a release version. Missing information appears as **Not recorded**.
-
-`Untracked` means no entry exists in the selected scope's skills lockfile. It does not
-describe Git status. Only this CLI's project or global lockfile supplies source and
-version information. Metadata from other tools is not used.
-
-`--agent` filters the view but does not restrict update or removal targets.
-Interactive mode requires terminal input and output. It cannot be combined with `--json`.
-Text output remains the default.
+`--agent` filters the list. Updates and removals apply to all agents in the selected
+scope. Use `--json` with the standard list view for machine-readable output.
 
 ## `skills find`
 
@@ -326,23 +242,24 @@ npx @gblab/skm find react --owner vercel
 Check installed skills for available updates without reinstalling them:
 
 ```bash
-npx @gblab/skm check
+npx @gblab/skm check     # project scope by default
+npx @gblab/skm check -g  # global scope
 ```
 
-The default scope is project. Use `-g` for global skills, including checks for named skills.
+`check` and `update` use project scope by default, including when you give skill names.
+Set the global `scope` configuration or pass `-g` or `-p` to select a scope.
+
+When a project skill from GitHub.com has changed and both commits are known, the check prints a
+link to the repository diff between the installed and upstream revisions. This applies to HTTPS sources.
+
 It also reports project skills whose installed files differ from the content hash in
 `skills-lock.json` (`has local changes`). It exits with code 1 when any skill has an
 update or local changes, so it can gate CI.
 
 ## `skills update`
 
-Update project skills by default, including named skills. Use `-g` for global skills
-or `-g -p` for both scopes. Scripts that rely on scope detection must pass their scope explicitly.
-`update -y` skips deletion prompts and retains skills missing upstream. Use
-[`skills prune`](#skills-prune) to review upstream deletions.
-
 ```bash
-# Update project skills (default scope)
+# Update all skills in the default scope
 npx @gblab/skm update
 
 # Update a single skill by name
@@ -355,56 +272,64 @@ npx @gblab/skm update frontend-design web-design-guidelines
 npx @gblab/skm update -g
 npx @gblab/skm update -p
 
-# Non-interactive project update (use -g for global)
+# Skip confirmation prompts
 npx @gblab/skm update -y
+
+# Also install newly discovered skills from tracked Git sources
+npx @gblab/skm update -p -y --discover
 ```
 
-| Option          | Description                                          |
-| --------------- | ---------------------------------------------------- |
-| `-g, --global`  | Only update global skills                            |
-| `-p, --project` | Only update project skills                           |
-| `-y, --yes`     | Skip confirmation prompts; scope defaults to project |
-| `[skills...]`   | Update specific skills by name instead of all        |
+| Option           | Description                                                             |
+| ---------------- | ----------------------------------------------------------------------- |
+| `-g, --global`   | Only update global skills                                               |
+| `-p, --project`  | Only update project skills                                              |
+| `-y, --yes`      | Skip confirmation prompts                                               |
+| `--source`       | Only check or update skills from this lock source (`owner/repo` or URL) |
+| `--prune`        | Remove verified, unchanged project skills deleted upstream              |
+| `--discover`     | Install new skills from tracked Git sources                             |
+| `--bypass-audit` | Skip skills.sh security audit checks                                    |
+| `[skills...]`    | Update specific skills by name instead of all                           |
+
+`--discover` uses the regular `add` search to find new skills in tracked Git sources at their
+recorded refs. It skips internal skills, ambiguous names, and existing install paths, and uses the
+same target selection as `update`.
+With positional skill names, only their tracked sources are scanned. Well-known sources keep
+showing their existing installation suggestion; direct downloads are not scanned.
+`skills check` remains read-only.
 
 A skill installed from a direct download is downloaded again and reinstalled when its content hash differs from the lock, or when its folder is missing.
 
+Before reinstalling, `skills update` checks each update from a public GitHub repository against the security audits on [skills.sh](https://skills.sh). When they flag it (medium risk or higher, Socket alerts, or a warn/fail status), it shows the finding details and review links and asks before installing that skill. With `-y`, or without a terminal, it installs the update and shows the warning. Pass `--bypass-audit` (or set `DO_NOT_TRACK=1` / `DISABLE_TELEMETRY=1`) to skip these audit checks.
+
+Run `npx @gblab/skm update -p -y --prune` to remove verified, unchanged project skills deleted upstream.
+The option only removes project skills when the original Git commit is available and every
+installed copy matches its original files exactly. It keeps modified or unverifiable skills and
+reports why. Global skills are kept because the global lock does not provide a comparable
+installed-content hash. For global cleanup, use the standalone `skills prune -g` command.
+
 ## `skills prune`
 
-Remove tracked skills that no longer exist in their upstream Git source.
-The default scope is project.
+Review or remove tracked skills deleted from their Git source. Project scope is the default.
 
 ```bash
 # Preview project removals
 npx @gblab/skm prune --dry-run
 
-# Review global removals interactively
+# Review global removals
 npx @gblab/skm prune -g
 
-# Remove one deleted skill when its local content is unchanged
+# Remove one deleted skill when its local content can be verified
 npx @gblab/skm prune my-skill -y
 ```
 
-| Option          | Description                                               |
-| --------------- | --------------------------------------------------------- |
-| `[skills...]`   | Limit checks to named skills                              |
-| `-g, --global`  | Use global skills                                         |
-| `-p, --project` | Use project skills (default)                              |
-| `--dry-run`     | Fetch sources and show candidates without changes         |
-| `-y, --yes`     | Remove candidates only when local content can be verified |
+Use `-g` for global skills or `-p` for project skills. If you give skill names, prune
+checks only those names. A successful check of the recorded source is required before
+prune treats a skill as deleted. Skills with local changes or new paths are kept.
 
-Prune requires a recorded skill path and a successful GitHub, GitLab, or generic Git checkout.
-Failed source access or incomplete discovery does not establish deletion.
-Prune retains moved skills, ambiguous matches, and existing files with changed metadata.
-It also retains untracked skills, local sources, npm skills, and unsupported providers.
-
-Prune compares local content before removal, including copies in supported agent directories.
-It retains known local edits. When local content cannot be verified, `-y` retains
-the skill. This includes content tracked only by GitHub tree hashes, linked content,
-and Eve subagent placement. Interactive removal of these skills requires review and confirmation.
-
-Without `-y`, each removal requires terminal confirmation. Without a terminal,
-prune only reports candidates. Removal cleans agent links and lock entries through
-the scoped remove operation. Concurrent edits during removal are not supported.
+With `--dry-run`, prune reports candidates without removing files. With `-y`, it
+removes only candidates whose local files match verified source content. If global
+content cannot be verified, prune can ask for terminal confirmation. Without `-y`
+or a terminal, prune only reports candidates.
 
 ## `skills init`
 
@@ -459,6 +384,7 @@ npx @gblab/skm rm my-skill
 | `-s, --skill`  | Specify skills to remove (use `'*'` for all)     |
 | `-y, --yes`    | Skip confirmation prompts                        |
 | `--all`        | Shorthand for `--skill '*' --agent '*' -y`       |
+| `-q, --quiet`  | Suppress informational output                    |
 
 `--all` (and `--skill '*'`) only removes skills recorded in the lock file
 (`skills-lock.json` for a project, the global lock with `-g`). Skill folders
@@ -466,10 +392,12 @@ the lock does not track, such as skills you wrote by hand, are listed as
 skipped and never deleted. To remove one of them, name it:
 `npx @gblab/skm remove my-skill`.
 
+<a id="skills-sync"></a>
+
 ## `skills sync`
 
-Sync skills from npm packages and `package.json` declarations.
-The legacy `experimental_sync` command remains a compatibility alias.
+Sync skills from npm packages and `package.json` declarations. Before 1.9 this
+command was `skills experimental_sync`, which remains supported as an alias.
 
 Install a package that ships skills, then sync them into your project:
 
@@ -544,13 +472,29 @@ When two skills share a name, sync applies these rules in order:
 | `--no-remote`             | Skip installing and removing remote skills                  |
 | `--include <patterns...>` | Include skills by package or `package#skill` pattern        |
 | `--exclude <patterns...>` | Exclude skills by package or `package#skill` pattern        |
-| `-r, --recursive`         | Also read dependencies of workspace packages                |
-| `--frozen-lockfile`       | Fail instead of changing `skills-lock.json` (default in CI) |
-| `--no-frozen-lockfile`    | Allow `skills-lock.json` to change in CI                    |
+| `-r, --recursive`         | Also read dependencies of workspace packages                                     |
+| `--frozen-lockfile`       | Fail instead of changing `skills-lock.json` (default in CI)                      |
+| `--no-frozen-lockfile`    | Allow `skills-lock.json` to change in CI                                         |
+| `--gitignore [mode]`      | Manage `.gitignore` for synced skills: `auto`, `always`, `never` (default `auto`) |
+| `--no-gitignore`          | Do not modify `.gitignore`                                                       |
 
 The include/exclude filters apply to both packaged and remote skills. For remote
 skills, the package pattern matches the package declaring the entry (`.` for the
 project's own field). Eve always receives copies because it rewrites skill frontmatter.
+
+By default (`--gitignore auto`), sync maintains a `# skills:start` / `# skills:end`
+section in `.gitignore` with the vendored skill paths when running inside a Git
+repository or when `.gitignore` already exists. If a target folder (such as
+`.agents/skills/` or `.claude/skills/`) is already ignored by existing `.gitignore`
+rules, sync skips appending entries under it. Stale entries are removed when synced
+skills are pruned, while existing entries for other agents remain intact for active
+skills so teammates using different agents do not conflict. Pass `--gitignore` (or
+`--gitignore always`) to manage `.gitignore` even outside a Git repository, or
+`--no-gitignore` (`--gitignore never`) to leave `.gitignore` untouched. You can
+also configure the default in `skills.config.yaml` via `gitignore: auto | always | false`
+(with `gitignore: always` also enabling automatic `.gitignore` updates for
+project-scoped `skills add`). Under `--frozen-lockfile`, `auto` mode leaves
+`.gitignore` unchanged.
 
 With `--frozen-lockfile`, sync installs only what `skills-lock.json` already records.
 It exits with code 1 and changes nothing when a packaged skill is missing from the
@@ -558,3 +502,118 @@ lock, its content or package version differs, a locked skill is no longer provid
 by any dependency, or a remote `skills` entry resolves to different content. This is
 the default when a CI environment variable such as `CI` or `GITHUB_ACTIONS` is set;
 pass `--no-frozen-lockfile` to update the lock from CI.
+
+A remote skill is fetched at the `commit` its lock entry records, so a frozen sync
+still passes after the source repository changes. An entry with no `commit`, such as
+one from a version 1 lock, is fetched at the latest commit on its ref instead. To add
+the `commit`, run `skills update -p` once with skills 1.9.0 or later. Older versions
+update the hash but leave the `commit` out. Review the lock diff: each remote entry
+should now have a `commit`, and `computedHash` may change too if the source moved on
+since the lock was written. Then check the new lock with a frozen sync in a clean
+checkout, using a release that includes the frozen sync fix. Releases without it, such as
+1.9.0, ignore the recorded `commit` in frozen sync and fetch the latest commit on the ref,
+so the check can fail when the source moves on.
+Sync without `--frozen-lockfile` does not add the `commit` for a skill that
+is already installed, because it leaves installed remote skills as they are.
+
+<a id="skills-install"></a>
+
+## `skills install`
+
+Restore skills from a lockfile or install skills from a source:
+
+```bash
+# Restore project skills
+npx @gblab/skm install
+
+# Preview a global restore, then restore the missing skills
+npx @gblab/skm install -g --dry-run
+npx @gblab/skm install -g
+
+# Install from a source using add options
+npx @gblab/skm install owner/repo --skill my-skill -g
+```
+
+`skills i` is an alias. With a source, `skills install` behaves like `skills add`.
+The upstream alias `skills experimental_install` also restores a lockfile.
+
+Restore supported sources recorded in `skills-lock.json` into `.agents/skills/` and
+link them into agent directories. Skills already in `.agents/skills/` whose files match
+the lock's content hash are left as they are and only get the agent links they are
+missing. Skills whose files differ are restored from their source. Pass `--force` to
+reinstall every skill.
+Entries from npm packages are synced from the dependencies already on disk, so
+install your npm dependencies before restoring. This command does not install
+npm packages.
+
+Project restore never prompts. It uses `--agent`, configured default agents, the last
+agents selected with `skills add`, or detected agents, in that order. It includes permitted
+universal agents. Skills recorded with `installMode: "copy"` are copied into each agent directory.
+
+| Option                    | Description                                                   |
+| ------------------------- | ------------------------------------------------------------- |
+| `-g, --global`            | Restore from the global lockfile                              |
+| `-a, --agent <agents...>` | Link to these agents (use `'*'` for all)                      |
+| `--dry-run`               | Show what would be restored without installing anything       |
+| `--frozen-lockfile`       | Require an exact project restore (default for projects in CI) |
+| `--no-frozen-lockfile`    | Allow `skills-lock.json` to change in CI                      |
+| `--force`                 | Reinstall skills that are already on disk                     |
+| `--include`, `--exclude`  | Filter npm packages or skills during project restoration      |
+
+With `--frozen-lockfile`, every restored skill must match the content hash recorded
+in `skills-lock.json`, and so must every skill that is skipped because it is already
+installed. An entry with no hash is an error. A version 1 lock produces one when the skill was
+not installed, or when its files did not match the version 1 hash. A source whose skills differ is skipped entirely, the lock is
+left untouched, and the command exits with code 1. A missing or empty lock is also
+an error. This is the default in CI; pass `--no-frozen-lockfile` to refresh the lock
+from CI instead.
+
+### Restore Global Skills
+
+Global restore uses `$XDG_STATE_HOME/skills/.skill-lock.json` when `XDG_STATE_HOME`
+is set. Otherwise, it uses `~/.agents/.skill-lock.json`. Keep this file separate
+from the project lockfile.
+
+The command keeps installed skills unless you pass `--force`. It uses recorded Git
+commits and copy mode when available. The `--frozen-lockfile` option applies to project
+restore only.
+
+To restore on another machine, copy the global lockfile to the corresponding path
+there. Configure credentials for any private sources. Then run
+`npx @gblab/skm install -g --dry-run` to review the plan and
+`npx @gblab/skm install -g` to restore the missing skills.
+
+## `skills config`
+
+View, edit, and validate local (`./skills.config.yaml`) and global (`$XDG_CONFIG_HOME/skills/config.yaml`, fallback `~/.config/skills/config.yaml`) YAML configuration.
+
+Precedence is: `CLI flags > Env vars > Local config > Global config > Defaults`.
+
+Write/edit subcommands target local `./skills.config.yaml` by default; pass `-g` / `--global` to target the global config (mirroring `git config`). Global-only keys (`scope`, `telemetry`, `audit`) are ignored with a warning if placed in local config.
+
+```bash
+# Show effective merged config with source origin (local / global / env / default)
+npx @gblab/skm config
+npx @gblab/skm config list [--local | --global] [--json]
+
+# Read one key (dot-notation for nested keys)
+npx @gblab/skm config get mode
+npx @gblab/skm config get agents.default
+
+# Write or remove keys (preserves YAML comments)
+npx @gblab/skm config set mode copy
+npx @gblab/skm config set -g scope global
+npx @gblab/skm config set gitignore always
+npx @gblab/skm config set -g audit.exclude acme-org/internal-skills
+npx @gblab/skm config set agents.default claude-code codex
+npx @gblab/skm config unset mode
+
+# Create a starter file, open in $VISUAL/$EDITOR, print paths, or validate strictly
+npx @gblab/skm config init [--local | -g]
+npx @gblab/skm config edit [--local | -g]
+npx @gblab/skm config path [--local | -g]
+npx @gblab/skm config validate [--local | -g]
+```
+
+Pass `--no-config` (or set `SKILLS_NO_CONFIG=1`) to ignore config files for a single run, or set `SKILLS_CONFIG=<path>` to load one explicit YAML config file.
+

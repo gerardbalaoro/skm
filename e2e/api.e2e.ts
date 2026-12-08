@@ -6,9 +6,8 @@ import { describe, expect, inject, it } from 'vitest';
 import { Sandbox, entries, isSymlink, readSkill, type JsonListEntry } from './sandbox.ts';
 
 /**
- * The programmatic API as a consumer sees it: `import ... from '@gblab/skm'` from the
- * installed tarball, run against live sources. Each call runs in its own child
- * process with the sandbox HOME (see Sandbox.api). Unit coverage of the options
+ * The installed programmatic API, run against live sources. Each call runs in
+ * its own child process with the sandbox HOME (see Sandbox.api). Unit coverage of the options
  * lives in tests/api.test.ts; this suite checks the packaged entry, real fetches,
  * and that API and CLI agree on disk layout and lock files.
  */
@@ -195,7 +194,10 @@ describe('programmatic API', () => {
       source: GITHUB,
       sourceType: 'github',
     });
-    expect(sandbox.globalLock().skills[ONE]!.skillFolderHash).toMatch(/^[0-9a-f]{40}$/);
+    // Both the GitHub tree and clone fallback paths record a usable hash.
+    expect(sandbox.globalLock().skills[ONE]!.skillFolderHash).toMatch(
+      /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
+    );
 
     const cliList = await sandbox.skillsJson<JsonListEntry[]>(['ls', '-g']);
     expect(cliList.map((s) => s.name)).toEqual([ONE]);
@@ -295,7 +297,7 @@ describe('programmatic API', () => {
     await writeFile(
       join(dir, 'consumer.ts'),
       [
-        `import { installSkills, isDiagnostic, listSkills, resolveSource, version } from ${JSON.stringify(inject('packageName'))};`,
+        `import { diagnostics, installSkills, listSkills, resolveSource, version } from ${JSON.stringify(inject('packageName'))};`,
         `import type { InstallResult, SkillsConfig, SkillSource } from ${JSON.stringify(inject('packageName'))};`,
         '',
         "const config: SkillsConfig = { scope: 'project', agents: { include: ['codex'] } };",
@@ -306,7 +308,7 @@ describe('programmatic API', () => {
         '    const { skills } = await listSkills({ cwd });',
         '    return `${version} ${result.installed.length} ${skills.length}`;',
         '  } catch (error) {',
-        "    if (isDiagnostic(error, 'SKILLS_GIT_AUTH_FAILED')) return error.message;",
+        '    if (diagnostics.SKILLS_GIT_AUTH_FAILED.is(error)) return error.message;',
         '    throw error;',
         '  } finally {',
         '    await source.dispose();',
@@ -314,7 +316,7 @@ describe('programmatic API', () => {
         '}',
         '',
         '// @ts-expect-error unknown diagnostic codes are rejected',
-        "isDiagnostic(new Error(), 'SKILLS_NOT_A_REAL_CODE');",
+        'diagnostics.SKILLS_NOT_A_REAL_CODE.is(new Error());',
         '',
       ].join('\n')
     );
