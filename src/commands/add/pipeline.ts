@@ -288,6 +288,7 @@ export async function resolveSkills(
     requestedSkills?: string[];
     /** `add` accepts glob selectors; internal and API callers keep exact matching. */
     cliSkillPatterns?: boolean;
+    reportFallback?: boolean;
     includeDuplicateNames?: boolean;
   },
   spinner: Spinner
@@ -370,7 +371,7 @@ export async function resolveSkills(
         spinner.stop(`Found ${pc.green(skills.length)} skill${skills.length > 1 ? 's' : ''}`);
       } else {
         // Blob failed — fall back to git clone
-        if (blobFallback?.reason === 'rate-limited') {
+        if (blobFallback?.reason === 'rate-limited' && options.reportFallback) {
           const warning = pc.yellow(
             'GitHub API rate limit reached, falling back to git clone (slower)'
           );

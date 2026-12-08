@@ -461,6 +461,7 @@ export async function runAdd(args: string[], options: AddOptions = {}): Promise<
         fullDepth: options.fullDepth,
         requestedSkills: options.skill,
         cliSkillPatterns: true,
+        reportFallback: !jsonMode,
       },
       spinner
     );
