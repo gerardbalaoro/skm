@@ -169,7 +169,7 @@
   "packageManager": "pnpm@12.18.0",
   "dependencies": {
     "nostics": "^1.4.0",
-    "tar": "^8.1.2",
+    "tar": "^8.1.5",
     "yaml": "^2.9.1"
   },
   "optionalDependencies": {

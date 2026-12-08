@@ -170,8 +170,8 @@ importers:
         specifier: ^1.4.0
         version: 1.4.0
       tar:
-        specifier: ^8.1.2
-        version: 8.1.2
+        specifier: ^8.1.5
+        version: 8.1.5
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -1477,8 +1477,8 @@ packages:
     resolution: {integrity: sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w==}
     engines: {node: '>= 0.4'}
 
-  tar@8.1.2:
-    resolution: {integrity: sha512-yzdgDKPqRFlEYBtTJVP91hT2zyTwadRzAALlGccmGhNYucV2iJyShQLTdSAh/YY9efLmjNjkktsvAwhVg6Sifw==}
+  tar@8.1.5:
+    resolution: {integrity: sha512-59kJNNa8gqGzB/R+qFijxZx6HY0ItDoEutkEG9BY00b4vbJ9F3QdP4jLg9LkP6sG0fPSBL9wVSCrEhFRHEbjaA==}
     engines: {node: '>=22'}
 
   tinybench@6.2.3:
@@ -2842,7 +2842,7 @@ snapshots:
 
   supports-preserve-symlinks-flag@1.0.0: {}
 
-  tar@8.1.2: {}
+  tar@8.1.5: {}
 
   tinybench@6.2.3: {}
 
