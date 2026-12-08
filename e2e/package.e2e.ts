@@ -15,6 +15,17 @@ const repoPkg = JSON.parse(
 };
 
 describe('packed package', () => {
+  const modules = join(inject('installDir'), 'node_modules');
+  const installedManifest = JSON.parse(
+    readFileSync(join(modules, inject('packageName'), 'package.json'), 'utf8')
+  ) as {
+    dependencies?: Record<string, string>;
+    optionalDependencies?: Record<string, string>;
+  };
+  const hasTui = Boolean(
+    installedManifest.optionalDependencies?.tui ?? installedManifest.dependencies?.tui
+  );
+
   it.skipIf(!inject('tarball'))('ships only the published files', async () => {
     const files: string[] = [];
     await tar.t({ file: inject('tarball')!, onReadEntry: (e) => files.push(e.path) });
@@ -37,22 +48,15 @@ describe('packed package', () => {
   });
 
   it('installs only runtime dependencies', () => {
-    const modules = join(inject('installDir'), 'node_modules');
     const installed = entries(modules);
-    const manifest = JSON.parse(
-      readFileSync(join(modules, inject('packageName'), 'package.json'), 'utf8')
-    ) as {
-      dependencies?: Record<string, string>;
-      optionalDependencies?: Record<string, string>;
-    };
     if (!process.env.SKILLS_E2E_PACKAGE) {
-      expect(manifest.dependencies).toEqual(repoPkg.dependencies);
-      expect(manifest.optionalDependencies).toEqual(repoPkg.optionalDependencies);
+      expect(installedManifest.dependencies).toEqual(repoPkg.dependencies);
+      expect(installedManifest.optionalDependencies).toEqual(repoPkg.optionalDependencies);
       for (const oldRenderer of ['ink', '@inkjs', 'ink-select-input', 'react']) {
         expect(installed).not.toContain(oldRenderer);
       }
     }
-    for (const dep of Object.keys(manifest.dependencies ?? {})) {
+    for (const dep of Object.keys(installedManifest.dependencies ?? {})) {
       expect(existsSync(join(modules, dep, 'package.json')), dep).toBe(true);
     }
     // Bundled libraries must not be needed at runtime.
@@ -61,7 +65,7 @@ describe('packed package', () => {
     }
   });
 
-  it.skipIf(!inject('tarball'))(
+  it.skipIf(Boolean(process.env.SKILLS_E2E_PACKAGE) && !hasTui)(
     'loads the fullscreen manager on a supported Node.js version',
     async () => {
       const manifest = JSON.stringify(`${inject('packageName')}/package.json`);
@@ -76,6 +80,8 @@ describe('packed package', () => {
         "if (Number(process.versions.node.split('.')[0]) < 24) {",
         '  await assert.rejects(runManager(false), /Interactive list requires Node.js 24/);',
         '} else {',
+        "  process.env.TERM = 'DUMB';",
+        '  await assert.rejects(runManager(false), /terminal with screen controls/);',
         "  const { createManagerApp } = await loadChunk('app.mjs');",
         "  assert.equal(typeof createManagerApp, 'function');",
         "  assert.equal(typeof (await import('tui')).runApp, 'function');",

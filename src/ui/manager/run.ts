@@ -27,6 +27,13 @@ export async function runManager(
     });
   }
 
+  if (process.env.TERM?.toLowerCase() === 'dumb') {
+    throw diagnostics.SKILLS_MANAGEMENT_FAILED({
+      reason:
+        'Interactive list requires a terminal with screen controls. Run skills list for a plain list.',
+    });
+  }
+
   const { runApp } = await loadRenderer();
   const [{ createManagerApp }, { createManagerServices }] = await Promise.all([
     import('./app.ts'),

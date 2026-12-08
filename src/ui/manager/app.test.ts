@@ -501,7 +501,10 @@ describe.skipIf(!supportsTui)('fullscreen manager navigation and operations', ()
     await press(app, 'up');
     expect(screen(app)).not.toContain('END OF DOCUMENT');
   });
-  it('reads SKILL.md in the fullscreen result pane', async () => {
+  it('shows the beginning of a large SKILL.md in the fullscreen result pane', async () => {
+    vi.mocked(services.inspect).mockResolvedValue(
+      '# Alpha skill\n' + 'Skill instructions.\n'.repeat(6_000)
+    );
     const app = await start();
     await press(app, 'i');
     await vi.waitFor(() => expect(screen(app)).toContain('# Alpha skill'));

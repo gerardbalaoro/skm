@@ -253,7 +253,10 @@ export function createManagerApp({
       } else {
         void services.inspect(items[0]!).then(
           (value) => {
-            if (inspectionId === inspection) append(value);
+            if (active && inspectionId === inspection) {
+              output = value;
+              redraw?.();
+            }
           },
           (error) => {
             if (inspectionId === inspection) append(formatError(error));
